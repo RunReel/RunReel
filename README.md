@@ -2,9 +2,15 @@
 
 See what your AI actually wrote.
 
+![A reel of drop_failing([72, 41, 38, 90, 55], 50). It deletes 41, 38 slides into its slot, and the loop moves on without checking it, so the failing 38 is never removed.](https://raw.githubusercontent.com/RunReel/RunReel/main/docs/hero.gif)
+
 RunReel runs a piece of Python, records every step, and turns the run into a reel: one HTML file you can play, pause and scrub through. Lists show their `i` and `j` pointers moving, trees grow a node at a time, graphs light up as they get explored. It opens in any browser, offline. Nothing is uploaded anywhere.
 
 I started building it because I kept getting code from AI tools that looked right and was only almost right. Reading it line by line was slow, and the tests only told me pass or fail. Watching it run is quicker. You can see the exact step where it goes wrong.
+
+Here's a subtler one: Dijkstra's algorithm, marking each node done the moment it first sees it. It gives the right answer on many graphs, which is how a slip like this gets through.
+
+![A reel of a Dijkstra function that marks each node done the moment it first sees it. B is settled at distance 5, so the cheaper route through C, costing 2, is ignored, and the function returns B = 5 and D = 7 instead of 2 and 3.](https://raw.githubusercontent.com/RunReel/RunReel/main/docs/dijkstra.gif)
 
 **This is an early preview.** The command-line options will still change. If you try it, I'd love to hear what broke.
 

@@ -862,7 +862,8 @@ class Narrator:
 
     def _ends(self, state: dict[str, Any]) -> bool:
         exc, line = str(state.get("exc", "")), state["line"]
-        stops = re.match(r"Stop(?:Async)?Iteration(?::|$)", exc)
+        # "StopIteration: 5", or "StopIteration([1, 2])" for a value RunReel won't print with str()
+        stops = re.match(r"Stop(?:Async)?Iteration(?::|\(|$)", exc)
         code = self._line(line)
         return bool(stops) and (
             self.source.hands_over_on(line, code) or self.source.loops_on(line, code)

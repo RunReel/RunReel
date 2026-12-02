@@ -5,7 +5,7 @@ import json
 import math
 import sys
 from collections import deque, namedtuple
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import Any, Generic, TypeVar
 
 import pytest
@@ -13,7 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from runreel.trace.model import HeapObject, Value
-from runreel.trace.serialize import MAX_REPR, MAX_STR, Serializer, printed
+from runreel.trace.serialize import MAX_REPR, MAX_STR, Serializer, described, printed
 
 
 def snapshot(*roots: object, **options: int) -> tuple[list[Value], dict[int, HeapObject]]:
@@ -514,6 +514,8 @@ def test_a_plain_class_with_its_own_len_or_iter_is_read_through_its_fields() -> 
 
 def test_an_object_without_a_usable_dict_is_shown_printed() -> None:
     # A subclass of asyncio's C Future reports a __dictoffset__, but has no __dict__ to read.
+    # Future's own printed form is written in Python and prints its callbacks, which can be
+    # the program's, so it's named instead.
     class Pending(asyncio.Future[int]):
         pass
 
@@ -522,7 +524,8 @@ def test_an_object_without_a_usable_dict_is_shown_printed() -> None:
         _, heap = snapshot(Pending(loop=loop))
     finally:
         loop.close()
-    assert heap[1] == {"t": "repr", "cls": "Pending", "v": "<Pending pending>"}
+    name = f"<{Pending.__module__}.{Pending.__qualname__} object>"
+    assert heap[1] == {"t": "repr", "cls": "Pending", "v": name}
 
 
 def test_printed_forms_leave_out_memory_addresses() -> None:
@@ -542,3 +545,202 @@ def test_printed_forms_leave_out_memory_addresses() -> None:
     assert printed[2].endswith(".numbers>")
     assert printed[3] == "<list_iterator object>"
     assert not any(" at 0x" in text for text in printed)
+
+
+def test_describing_values_runs_none_of_the_programs_code() -> None:
+    called: list[str] = []
+
+    class Meta(type):
+        def __getattribute__(cls, name: str) -> Any:
+            called.append(f"class.{name}")
+            return type.__getattribute__(cls, name)
+
+        def __getattr__(cls, name: str) -> Any:
+            called.append(f"class.{name}, missing")
+            raise AttributeError(name)
+
+        def __eq__(cls, other: object) -> bool:
+            called.append("class ==")
+            return cls is other
+
+        def __hash__(cls) -> int:
+            called.append("hash(class)")
+            return 0
+
+        def __repr__(cls) -> str:
+            called.append("repr(class)")
+            return "Meta"
+
+    class Loud(metaclass=Meta):
+        def __repr__(self) -> str:
+            called.append("repr")
+            return "loud"
+
+        def __str__(self) -> str:
+            called.append("str")
+            return "loud"
+
+        def method(self) -> None:
+            pass
+
+    class Bare(metaclass=Meta):  # no __dict__ and no slots, so it's shown printed
+        __slots__ = ()
+
+        def __repr__(self) -> str:
+            called.append("repr")
+            return "bare"
+
+    class Many(list[int], metaclass=Meta):
+        pass
+
+    class Table(dict[str, int], metaclass=Meta):
+        pass
+
+    class Pair(tuple[int, int], metaclass=Meta):
+        _fields = ("a", "b")
+
+    class Oops(Exception, metaclass=Meta):
+        def __str__(self) -> str:
+            called.append("str")
+            return "oops"
+
+    loud = Loud()
+    roots: list[Any] = [
+        loud,
+        loud.method,
+        Loud,
+        Bare(),
+        Many([1, 2]),
+        Table(a=1),
+        Pair((1, 2)),
+        {"k": loud}.items(),
+        Oops("bad", loud),
+    ]
+    where = f"{__name__}.test_describing_values_runs_none_of_the_programs_code.<locals>"
+    called.clear()
+    serializer = Serializer()
+    for _ in range(2):  # the second time, from what was sent the first
+        values = [serializer.value(root) for root in roots]
+        heap = serializer.heap()
+    texts = [printed(root) for root in roots]
+    error = described(roots[-1])
+    assert called == []
+    shown = [heap[value["ref"]] for value in values if isinstance(value, dict)]
+    assert [(obj["t"], obj["cls"]) for obj in shown] == [
+        ("obj", "Loud"),
+        ("repr", "method"),
+        ("repr", "Meta"),
+        ("repr", "Bare"),
+        ("seq", "Many"),
+        ("map", "Table"),
+        ("obj", "Pair"),
+        ("repr", "dict_items"),
+        ("obj", "Oops"),
+    ]
+    assert shown[6]["fields"] == {"a": 1, "b": 2}
+    loud_text = f"<{where}.Loud object>"
+    assert texts[:4] == [
+        loud_text,
+        f"<bound method {where.removeprefix(__name__ + '.')}.Loud.method of {loud_text}>",
+        f"<class '{where}.Loud'>",
+        f"<{where}.Bare object>",
+    ]
+    assert texts[7] == f"dict_items([('k', {loud_text})])"
+    assert texts[8] == error == f"Oops('bad', {loud_text})"
+
+
+def test_printed_forms_name_what_they_cant_show() -> None:
+    """Functions, methods, classes and modules print by name, as Python prints them but without
+    addresses or file paths, and an object print() can't show as <module.Class object>."""
+
+    class Point:
+        def move(self) -> None:
+            pass
+
+    async def ticks() -> AsyncIterator[int]:
+        yield 1
+
+    async def wait() -> None:
+        pass
+
+    local = "test_printed_forms_name_what_they_cant_show.<locals>"
+    point, coroutine, looped = Point(), wait(), ValueError("loop")
+    looped.args = ("loop", looped)
+    try:
+        assert printed(point) == f"<{__name__}.{local}.Point object>"
+        assert printed(point.move) == (
+            f"<bound method {local}.Point.move of <{__name__}.{local}.Point object>>"
+        )
+        assert printed(Point) == f"<class '{__name__}.{local}.Point'>"
+        assert printed(int) == "<class 'int'>"
+        assert printed(asyncio) == "<module 'asyncio'>"  # without the file it came from
+        assert printed(ticks()) == f"<async_generator object {local}.ticks>"
+        assert printed(coroutine) == f"<coroutine object {local}.wait>"
+        line = wait.__code__.co_firstlineno
+        assert printed(wait.__code__) == f"<code object wait, line {line}>"
+        frame = printed(sys._getframe())
+        assert frame.startswith("<frame, line ") and frame.endswith(f", code {local[:-9]}>")
+        assert printed([].append) == "<built-in method append of list object>"
+        assert printed(len) == "<built-in function len>"
+        assert printed(range(3)) == "range(0, 3)"
+        assert printed({"a": 1}.keys()) == "dict_keys(['a'])"
+        assert printed({}.values()) == "dict_values([])"
+        assert printed(KeyError("k")) == "KeyError('k')"
+        assert printed(looped) == "ValueError('loop', ValueError(...))"
+    finally:
+        coroutine.close()
+
+
+def test_an_exception_keeps_its_message_when_python_prints_it_from_plain_values() -> None:
+    called: list[str] = []
+
+    class Shown:
+        def __repr__(self) -> str:
+            called.append("repr")
+            return "shown"
+
+        def __str__(self) -> str:
+            called.append("str")
+            return "shown"
+
+    class Place:  # a path-like object, as open() keeps in the error it raises
+        def __fspath__(self) -> str:
+            return "missing.txt"
+
+        def __repr__(self) -> str:
+            called.append("repr")
+            return "place"
+
+    class Plain(Exception):
+        pass
+
+    class Oops(Exception):
+        def __str__(self) -> str:
+            called.append("str")
+            return "oops"
+
+    shown = f"<{__name__}.{Shown.__qualname__} object>"
+    missing = "No such file or directory"
+    cases: list[tuple[BaseException, str]] = [
+        (ValueError("bad", 3), "ValueError: ('bad', 3)"),
+        (KeyError("k"), "KeyError: 'k'"),
+        (Plain("fine"), "Plain: fine"),
+        (StopIteration(), "StopIteration"),
+        (
+            SyntaxError("invalid", ("x.py", 1, 2, "x = (", 1, 3)),
+            "SyntaxError: invalid (x.py, line 1)",
+        ),
+        (
+            FileNotFoundError(2, missing, "a.txt"),
+            f"FileNotFoundError: [Errno 2] {missing}: 'a.txt'",
+        ),
+        (Oops("x", 3), "Oops('x', 3)"),  # its own __str__ would run the program's code
+        (Oops(), "Oops()"),
+        (ValueError(Shown()), f"ValueError({shown})"),
+        (ValueError([1, 2]), "ValueError([1, 2])"),
+        (ValueError(10**5000), "ValueError(<int with 5,001 digits>)"),
+        (FileNotFoundError(2, missing, Place()), f"FileNotFoundError(2, '{missing}')"),
+    ]
+    for error, text in cases:
+        assert described(error) == text
+    assert called == []

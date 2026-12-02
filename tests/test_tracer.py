@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import threading
+import types
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -180,8 +181,11 @@ def test_environment_values_never_reach_the_trace(
     assert result == ("(1, os.environ (values not recorded), [os.environ (values not recorded)])")
 
 
-def test_the_result_and_error_are_described_after_recording_stops(tmp_path: Path) -> None:
-    # So the program's own __repr__ and __str__ add no steps, and a broken one falls back.
+def test_the_result_and_error_are_described_without_the_programs_repr_or_str(
+    tmp_path: Path,
+) -> None:
+    # A result no step held is named, and an error with its own __str__ is given by its
+    # arguments, so the program's __repr__ and __str__ never run, working or broken.
     path = program(
         tmp_path,
         "class Shown:\n    def __repr__(self):\n        return 'shown'\n\n"
@@ -193,8 +197,9 @@ def test_the_result_and_error_are_described_after_recording_stops(tmp_path: Path
     )
     shown, broken = record(path, "nothing() or Shown()"), record(path, "nothing() or Broken()")
     oops, mute = record(path, "fail(Oops())"), record(path, "fail(Mute())")
-    assert (shown["result"], broken["result"]) == ("shown", "<Broken object>")
-    assert (oops["error"], mute["error"]) == ("Oops: oops", "Mute")
+    assert shown["result"] == "<__runreel__.Shown object>"
+    assert broken["result"] == "<__runreel__.Broken object>"
+    assert (oops["error"], mute["error"]) == ("Oops()", "Mute()")
     for trace in (shown, broken, oops, mute):
         called = {frame["fn"] for state in states(trace) for frame in state["stack"]}
         assert called <= {"nothing", "fail"}
@@ -255,6 +260,119 @@ def test_recording_runs_none_of_the_programs_code(tmp_path: Path, backend: Backe
     )
     printed = record(watched, backend=backend).get("stdout", [])
     assert [text for _, text in printed] == ["0\n"]
+
+
+# Classes whose __repr__, __str__ and metaclass note that they ran, in probe_log, a module the
+# test puts in sys.modules, so that what runs after recording stops is noted too.
+PROBES = """\
+import probe_log
+
+
+def note(what):
+    if probe_log.armed:
+        probe_log.called.append(what)
+
+
+class Meta(type):
+    def __getattribute__(cls, name):
+        note("class." + name)
+        return type.__getattribute__(cls, name)
+
+    def __getattr__(cls, name):
+        note("class." + name + ", missing")
+        raise AttributeError(name)
+
+    def __eq__(cls, other):
+        note("class ==")
+        return cls is other
+
+    def __hash__(cls):
+        note("hash(class)")
+        return 0
+
+    def __repr__(cls):
+        note("repr(class)")
+        return "Meta"
+
+
+class Loud(metaclass=Meta):
+    def __repr__(self):
+        note("repr")
+        return "loud"
+
+    def __str__(self):
+        note("str")
+        return "loud"
+
+    def method(self):
+        return 1
+
+
+class Bare(metaclass=Meta):
+    __slots__ = ()
+
+    def __repr__(self):
+        note("repr")
+        return "bare"
+
+
+class Many(list, metaclass=Meta):
+    pass
+
+
+class Oops(Exception, metaclass=Meta):
+    def __str__(self):
+        note("str")
+        return "oops"
+
+
+def run():
+    probe_log.armed = True
+    loud = Loud()
+    bound = loud.method
+    kind = Loud
+    bare = Bare()
+    many = Many([1, 2])
+    view = {"k": loud}.items()
+    try:
+        raise Oops("bad", loud)
+    except Oops:
+        pass
+    try:
+        raise ValueError(loud)
+    except ValueError:
+        pass
+    raise Oops("final")
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_describing_what_the_program_holds_and_raises_runs_none_of_its_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: Backend
+) -> None:
+    called: list[str] = []
+    log = types.ModuleType("probe_log")
+    vars(log).update(called=called, armed=False)
+    monkeypatch.setitem(sys.modules, "probe_log", log)
+    trace = record(program(tmp_path, PROBES), "run()", backend=backend)
+    assert called == []
+    loud = "<__runreel__.Loud object>"
+    raised = [state.get("exc") for state in states(trace) if state["ev"] == "exception"]
+    assert raised == [f"Oops('bad', {loud})", f"ValueError({loud})", "Oops('final')"]
+    assert trace["error"] == "Oops('final')"
+    last = states(trace)[-1]
+    shown = {
+        name: last["heap"][value["ref"]]
+        for name, value in last["stack"][-1]["locals"].items()
+        if isinstance(value, dict)
+    }
+    assert {name: obj.get("v") for name, obj in shown.items() if obj["t"] == "repr"} == {
+        "bound": f"<bound method Loud.method of {loud}>",
+        "kind": "<class '__runreel__.Loud'>",
+        "bare": "<__runreel__.Bare object>",
+        "view": f"dict_items([('k', {loud})])",
+    }
+    assert (shown["many"]["cls"], shown["many"].get("items")) == ("Many", [1, 2])
 
 
 @pytest.mark.parametrize("backend", BACKENDS)

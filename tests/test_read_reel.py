@@ -578,6 +578,31 @@ def test_read_reel_follows_loops_awaits_and_comprehensions(tmp_path: Path) -> No
         assert "call <listcomp>()" in changed
 
 
+LISTED = """\
+def listed():
+    yield 1
+    return [1, 2]
+
+
+def main():
+    out = []
+    for v in listed():
+        out.append(v)
+    return out
+"""
+
+
+def test_read_reel_ends_a_loop_on_a_stop_given_by_its_arguments(tmp_path: Path) -> None:
+    """A generator that returns a list ends its loop with StopIteration([1, 2]), given by its
+    arguments since printing a list can run the program's code, and it still ends the loop."""
+    (tmp_path / "listed.py").write_text(LISTED)
+    trace = record(tmp_path / "listed.py", "main()")
+    assert "StopIteration([1, 2])" in json.dumps(trace)
+    reel = write_reel(trace, tmp_path / "listed.reel.html", player="")
+    changed = "\n".join(row[54:] for row in rows(run(str(reel), "--steps", "1-5000").stdout))
+    assert "StopIteration" not in changed and "back in main" in changed
+
+
 RISKY = """\
 def risky(xs):
     try:

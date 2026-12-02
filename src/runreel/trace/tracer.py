@@ -26,7 +26,7 @@ from runreel.trace.codec import encode
 from runreel.trace.deadline import Deadline, TimeUp
 from runreel.trace.events import Backend, open_source
 from runreel.trace.model import Event, Frame, State, Trace, Value
-from runreel.trace.serialize import Serializer, printed, without_addresses
+from runreel.trace.serialize import Serializer, described, printed
 
 if TYPE_CHECKING:
     from _typeshed import ReadableBuffer
@@ -36,6 +36,7 @@ TIMEOUT = 60.0  # seconds
 MAX_OUTPUT = 1_000_000  # characters of printed text kept
 _RESUMABLE = inspect.CO_GENERATOR | inspect.CO_COROUTINE | inspect.CO_ASYNC_GENERATOR
 _HIDDEN_AT_TOP_LEVEL = (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type)
+_EXIT_CODE: Any = SystemExit.__dict__["code"]  # read as stored, without the program's code
 
 
 def record(
@@ -64,8 +65,8 @@ def record(
     sys.exit() while the file loads raises ExitedWhileLoading, since the call never ran.
 
     Whatever the program raises becomes the trace's error, even a BaseException such as
-    asyncio's CancelledError. The result and the error are described after recording stops,
-    so the program's own __repr__ or __str__ adds no steps.
+    asyncio's CancelledError. Exceptions, the result and the error are described without
+    running the program's own __repr__ or __str__: see described() and printed().
 
     timeout is a time limit in seconds for the whole run, recorded or not (None for no limit).
     When it runs out, or on Ctrl+C, the program is stopped, and the trace keeps what was
@@ -104,7 +105,7 @@ def record(
             try:
                 exec(code, module.__dict__)  # define the functions, untraced
             except SystemExit as exit:
-                raise ExitedWhileLoading(exit.code) from None
+                raise ExitedWhileLoading(_EXIT_CODE.__get__(exit)) from None
             entry = compile(call, "<runreel call>", "eval")
         source.start(code)
         returned: object = None
@@ -122,12 +123,12 @@ def record(
             failure = error
         finally:
             source.close()
-        # Only now that recording has stopped can the program's __repr__ or __str__ run.
-        if isinstance(failure, SystemExit):
-            if failure.code not in (None, 0):
-                trace["error"] = f"SystemExit: {failure.code}"
+        if issubclass(type(failure), SystemExit):
+            exit_code = _exit_code(_EXIT_CODE.__get__(failure))
+            if exit_code is not None:
+                trace["error"] = f"SystemExit: {exit_code}"
         elif failure is not None:
-            trace["error"] = _describe(failure)
+            trace["error"] = described(failure)
         elif finished:
             trace["result"] = recorder.result(returned)
     trace["steps"] = encode(recorder.states)
@@ -189,7 +190,8 @@ class ExitedWhileLoading(Exception):
     """The file called sys.exit() while it was loaded for a call, so the call never ran."""
 
     def __init__(self, code: object) -> None:
-        super().__init__(f"exited while loading (sys.exit({'' if code is None else repr(code)}))")
+        given = "" if code is None else printed(code)
+        super().__init__(f"exited while loading (sys.exit({given}))")
         self.code = code
 
 
@@ -254,7 +256,7 @@ class _Recorder:
         if event == "return":
             state["ret"] = self.serializer.value(value)
         elif event == "exception":
-            state["exc"] = _describe(cast(BaseException, value))
+            state["exc"] = described(cast(BaseException, value))
         state["heap"] = self.serializer.heap()
         self.states.append(state)
         self._ran = {id(self._next_to_run(frame, event))}
@@ -357,13 +359,12 @@ def _hidden_at_top_level(name: str, value: object) -> bool:
     return name.startswith("__") or issubclass(type(value), _HIDDEN_AT_TOP_LEVEL)
 
 
-def _describe(error: BaseException) -> str:
-    try:
-        text = str(error)
-    except Exception:
-        text = ""  # its __str__ failed, so the type's name has to do
-    text = without_addresses(text)
-    return f"{type(error).__name__}: {text}" if text else type(error).__name__
+def _exit_code(code: object) -> str | None:
+    """sys.exit()'s argument as the trace's error gives it, or None for one that means
+    success: None, 0 or False. Python prints a string as it is, and anything else printed."""
+    if code is None or ((type(code) is int or type(code) is bool) and not code):
+        return None
+    return code if type(code) is str else printed(code)
 
 
 class _Output(io.TextIOBase):

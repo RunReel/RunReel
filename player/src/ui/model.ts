@@ -62,11 +62,20 @@ export function printedBy(stdout: readonly [number, string][] | undefined, n: nu
   return (stdout ?? []).filter(([step]) => step <= n).map(([, text]) => text).join("");
 }
 
-/** The step a link like #step=12 points to, clamped to the trace; 0 when there is none. */
+/**
+ * The index of the step a link like #step=12 opens. Links count steps from 1, as the counter
+ * does, so #step=12 is the step the counter calls 12, at index 11. Clamped to the trace; the
+ * first step when there's no link.
+ */
 export function stepFromHash(hash: string, count: number): number {
   const match = /(?:^#|&)step=(\d+)/.exec(hash);
-  const n = match ? Number(match[1]) : 0;
+  const n = match ? Number(match[1]) - 1 : 0;
   return Math.min(Math.max(n, 0), Math.max(count - 1, 0));
+}
+
+/** The link to the step at index n: #step= and the number the counter shows for it. */
+export function hashForStep(n: number): string {
+  return `#step=${n + 1}`;
 }
 
 export type Action = "toggle" | "back" | "forward" | "first" | "last";

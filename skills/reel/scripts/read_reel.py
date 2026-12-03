@@ -6,9 +6,9 @@
     python3 read_reel.py REEL --steps 40-60  only steps 40 to 60
     python3 read_reel.py REEL --printed      everything the program printed
 
-Steps are numbered the way the reel's counter shows them, from 1. A link to a step counts
-from 0: step N opens with #step=N-1 at the end of the reel's address. The script needs
-Python 3.8 or later and nothing else, so it runs without RunReel installed.
+Steps are numbered the way the reel's counter shows them, from 1, and #step=N at the end of
+the reel's address opens step N. The script needs Python 3.8 or later and nothing else, so it
+runs without RunReel installed.
 """
 
 from __future__ import annotations
@@ -631,8 +631,8 @@ def overview(trace: dict[str, Any], path: str) -> None:
     source, steps = trace["source"], trace["steps"]
     what = f"the call {source['entry']}" if source["entry"] else "the whole script"
     print(clean(f"{path} records {what} in {source['file']}."))
-    print(f"Open it at {Path(path).resolve().as_uri()}, adding #step=LINK at the end to open")
-    print("one step. LINK is the step number minus 1, as --steps lists it.")
+    print(f"Open it at {Path(path).resolve().as_uri()}, adding #step=N at the end to open")
+    print("step N.")
     counts: Counter[int] = Counter()
     heap: dict[int, Any] = {}
     first: dict[int, str] = {}  # call id -> the event of its first recorded step
@@ -722,7 +722,7 @@ def wanted(steps: str, count: int, parser: argparse.ArgumentParser) -> tuple[int
 
 
 def list_steps(trace: dict[str, Any], first: int, last: int) -> None:
-    """One line per step: its number, its link, its line and what changed at it."""
+    """One line per step: its number, its line and what changed at it."""
     steps, entry = trace["steps"], trace["source"]["entry"]
     lines = source_lines(trace)
     stops = bool(trace.get("truncated") or trace.get("stopped"))
@@ -730,7 +730,7 @@ def list_steps(trace: dict[str, Any], first: int, last: int) -> None:
     for at, text in trace.get("stdout", []):
         prints[at] = prints.get(at, "") + text
     narrator = Narrator(trace)
-    print("step is the number on the reel's counter, and #step=LINK opens it. Each step shows")
+    print("step is the number on the reel's counter, and #step=N opens step N. Each step shows")
     print("the line about to run, with what changed since the step before. Printed text is")
     print("the exception: it shows on the last step recorded before it was printed (or the")
     print("first step, if none was yet), usually the step of the line that prints it.")
@@ -741,7 +741,7 @@ def list_steps(trace: dict[str, Any], first: int, last: int) -> None:
                 " read from its text, less exactly. A newer Python reads it fully."
             )
         )
-    print(f"{'step':>5} {'link':>5} {'line':>4}  {'code':<34}  changes")
+    print(f"{'step':>5} {'line':>4}  {'code':<34}  changes")
     heap: Mapping[int, Any] = {}
     for at, (step, state, old, old_stack) in enumerate(decode(steps)):
         if at + 1 > last:
@@ -762,7 +762,7 @@ def list_steps(trace: dict[str, Any], first: int, last: int) -> None:
             notes.append(f"{label} {short(repr(prints[at]))}")
         line = state["line"]
         code = short(clean(lines[line - 1].strip()) if 0 < line <= len(lines) else "(start)", 34)
-        print(f"{at + 1:>5} {at:>5} {line:>4}  {code:<34}  {', '.join(notes)}".rstrip())
+        print(f"{at + 1:>5} {line:>4}  {code:<34}  {', '.join(notes)}".rstrip())
     total = len(steps)
     if last < total:
         rest = f"{last + 1}" if last + 1 == total else f"{last + 1}-{total}"

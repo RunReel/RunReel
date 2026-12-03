@@ -124,7 +124,7 @@ Then tell the user:
 
 - how the run ended: its result or error, or that it was stopped or truncated.
 - where the reel is, and what to watch for, with step numbers from the listing. For example, "watch `lo` and `hi` close in; at step 13, `hi` drops to 4 and the search turns left".
-- how to jump there. The counter numbers steps from 1, as the listing does, but a link counts from 0: step 13 opens with the reel's address plus `#step=12`, the listing's link column.
+- how to jump there: step 13 opens with the reel's address plus `#step=13`, numbered from 1 as the counter and the listing number it.
 - the controls: Space plays and pauses, ← and → (or J and K) step, Home and End jump to the ends, the slider scrubs, and the speed menu goes from 0.1× to 8×. Each step shows the line about to run, so a line's effect appears on the next step. Printed text appears at the step the listing's `prints` note names, usually the print line's own.
 - what the colours this reel uses mean, from references/pictures.md, since the reel has no legend.
 

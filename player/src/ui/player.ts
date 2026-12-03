@@ -5,7 +5,7 @@ import { composeScene } from "../render/compose";
 import { ARROW_DEFS, esc, itemInner, round, type Item, type Scene } from "../render/scene";
 import { formatValue } from "../view/format";
 import { inferViews } from "../view/infer";
-import { actionForKey, endNote, firstSteps, moveMs, printedBy, SPEEDS, STOPS, stepFromHash, stepMs, type TraceFile } from "./model";
+import { actionForKey, endNote, firstSteps, hashForStep, moveMs, printedBy, SPEEDS, STOPS, stepFromHash, stepMs, type TraceFile } from "./model";
 import { STYLES } from "./styles";
 
 export interface MountOptions {
@@ -84,7 +84,7 @@ export function mount(root: HTMLElement, trace: TraceFile, options: MountOptions
     vars.innerHTML = variablesHtml(state, prev, trace, current, current === count - 1);
     range.value = String(current);
     counter.textContent = `step ${current + 1} / ${count} · line ${state.line}`;
-    const hash = `#step=${current}`;
+    const hash = hashForStep(current);
     try {
       if (location.hash !== hash) history.replaceState(null, "", hash);
     } catch {

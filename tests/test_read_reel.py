@@ -118,9 +118,19 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 def rows(listing: str) -> list[str]:
     """The lines of a --steps listing after its column headings."""
     lines = listing.splitlines()
-    return lines[
-        next(i for i, line in enumerate(lines) if line.split()[:2] == ["step", "link"]) + 1 :
-    ]
+    return lines[next(i for i, line in enumerate(lines) if headings(line)) + 1 :]
+
+
+def changes(listing: str) -> list[str]:
+    """What a --steps listing gives under its changes heading, wherever that starts."""
+    lines = listing.splitlines()
+    at = next(i for i, line in enumerate(lines) if headings(line))
+    start = lines[at].index("changes")
+    return [line[start:] for line in lines[at + 1 :]]
+
+
+def headings(line: str) -> bool:
+    return line.split()[:1] == ["step"] and line.endswith("changes")
 
 
 def test_read_reel_says_how_the_run_ended_and_which_lines_ran(reel: Path) -> None:
@@ -138,7 +148,7 @@ def test_read_reel_lists_the_steps(reel: Path) -> None:
     done = run(str(reel), "--steps")
     assert done.returncode == 0, done.stderr
     listed = rows(done.stdout)
-    assert listed[0].split()[:3] == ["1", "0", "1"] and "call total(xs=[1, 2, 3])" in listed[0]
+    assert listed[0].split()[:2] == ["1", "1"] and "call total(xs=[1, 2, 3])" in listed[0]
     assert any("s=6" in row for row in listed)
     assert any("prints 'sum 6\\n'" in row for row in listed)
     assert "returns 6" in listed[-2]
@@ -151,6 +161,15 @@ def test_read_reel_lists_the_steps(reel: Path) -> None:
         == "… 1 more step: list it with --steps 12"
     )
     assert run(str(reel), "--printed").stdout == "sum 6\n"
+
+
+def test_read_reel_gives_links_that_count_from_1(reel: Path) -> None:
+    """A reel's #step= links count from 1, as its counter does, so the listing needs no
+    column of links."""
+    assert "adding #step=N at the end to open\nstep N." in run(str(reel)).stdout
+    listing = run(str(reel), "--steps").stdout
+    assert "#step=N opens step N" in listing and "link" not in listing
+    assert rows(listing)[0].split()[:2] == ["1", "1"]  # step 1, on line 1
 
 
 CHANGES = """\
@@ -176,8 +195,7 @@ def test_read_reel_names_the_items_that_changed(tmp_path: Path) -> None:
     (tmp_path / "changes.py").write_text(CHANGES)
     trace = record(tmp_path / "changes.py", "changes(2)")
     reel = write_reel(trace, tmp_path / "changes.reel.html", player="")
-    # The changes column starts after the step, link, line and code columns.
-    changed = ", ".join(row[54:] for row in rows(run(str(reel), "--steps").stdout))
+    changed = ", ".join(changes(run(str(reel), "--steps").stdout))
     for note in [
         "dp[1][0]=5",
         "dist[1]=7",
@@ -248,7 +266,7 @@ def test_read_reel_says_what_each_step_did_where_it_did_it(tmp_path: Path) -> No
     (tmp_path / "script.py").write_text(SCRIPT)
     reel = write_reel(record(tmp_path / "script.py"), tmp_path / "script.reel.html", player="")
     listing = run(str(reel), "--steps", "1-5000").stdout
-    changed = "\n".join(row[54:] for row in rows(listing))
+    changed = "\n".join(changes(listing))
     assert "runs the body of class Node" in changed and "__module__" not in changed
     assert changed.count("a[1]=1") == 1 and changed.count("a[2]=4") == 1  # not again on return
     assert "yields 0" in changed and "resumes evens" in changed and "yields 2" in changed
@@ -361,7 +379,7 @@ def test_read_reel_tells_apart_what_looks_alike(tmp_path: Path) -> None:
     trace = record(tmp_path / "narrated.py")
     reel = write_reel(trace, tmp_path / "narrated.reel.html", player="")
     listing = run(str(reel), "--steps", "1-5000").stdout
-    changed = "\n".join(row[54:] for row in rows(listing))
+    changed = "\n".join(changes(listing))
     for note in [
         "dp=[[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]] (dp[0], dp[1], dp[2] and 1 more are",
         "dp[0][1]=5, dp[1][1]=5, dp[2][1]=5 (dp[0], dp[1], dp[2] and 1 more are the same list)",
@@ -453,8 +471,8 @@ def test_read_reel_skips_objects_coming_into_view_past_the_cap(tmp_path: Path) -
     source: Source = {"file": "f.py", "text": "def f(xs, d):\n    d[1] = []\n", "entry": "f()"}
     trace: Trace = {"schema": 1, "language": "python", "source": source, "steps": encode(states)}
     reel = write_reel(trace, tmp_path / "hidden.reel.html", player="")
-    second = rows(run(str(reel), "--steps").stdout)[1]
-    assert second[54:] == "d[1]=…, s |= {…}"
+    second = changes(run(str(reel), "--steps").stdout)[1]
+    assert second == "d[1]=…, s |= {…}"
 
 
 def test_read_reel_reads_code_newer_than_its_python() -> None:
@@ -563,7 +581,7 @@ def test_read_reel_follows_loops_awaits_and_comprehensions(tmp_path: Path) -> No
     pointers into a list aren't called the same object."""
     (tmp_path / "flow.py").write_text(FLOW)
     reel = write_reel(record(tmp_path / "flow.py"), tmp_path / "flow.reel.html", player="")
-    changed = "\n".join(row[54:] for row in rows(run(str(reel), "--steps", "1-5000").stdout))
+    changed = "\n".join(changes(run(str(reel), "--steps", "1-5000").stdout))
     assert "StopIteration" not in changed and "StopAsyncIteration" not in changed
     assert "waits" in changed and "yields 0" in changed and "wrapped_value" not in changed
     if sys.version_info < (3, 15):  # later, the value an async generator yields isn't recorded
@@ -599,7 +617,7 @@ def test_read_reel_ends_a_loop_on_a_stop_given_by_its_arguments(tmp_path: Path) 
     trace = record(tmp_path / "listed.py", "main()")
     assert "StopIteration([1, 2])" in json.dumps(trace)
     reel = write_reel(trace, tmp_path / "listed.reel.html", player="")
-    changed = "\n".join(row[54:] for row in rows(run(str(reel), "--steps", "1-5000").stdout))
+    changed = "\n".join(changes(run(str(reel), "--steps", "1-5000").stdout))
     assert "StopIteration" not in changed and "back in main" in changed
 
 
@@ -654,7 +672,7 @@ def test_read_reel_writes_values_as_python_does_and_safely(tmp_path: Path) -> No
     reel = write_reel(record(tmp_path / "values.py", "values()"), tmp_path / "v.html", player="")
     done = run(str(reel), "--steps")
     assert not done.stderr  # not even the warning Python 3.12 gives for "\d"
-    changed = "\n".join(row[54:] for row in rows(done.stdout))  # not the code column
+    changed = "\n".join(changes(done.stdout))  # not the code column
     for note in ["q.appendleft(0)", "q.popleft()", "q.rotate(1)", "fs=frozenset({1, 2})"]:
         assert note in changed, note
     assert "a.append([[...]])" in changed and "\\r\\x1b[2Jrow" in changed
@@ -709,6 +727,10 @@ def test_read_reel_handles_damage_long_output_and_mistyped_options(
     cut.write_text(page[: page.index("</script>")], encoding="utf-8")
     done = run(str(cut))
     assert done.returncode == 1 and "is cut short" in done.stderr
+    missing = tmp_path / "missing.reel.html"  # cut before its trace, so only the head is left
+    missing.write_text(page[: page.index('id="runreel-trace"')], encoding="utf-8")
+    done = run(str(missing))
+    assert done.returncode == 1 and "is cut short: its trace is missing" in done.stderr
     broken = tmp_path / "broken.reel.html"
     broken.write_text(page.replace('"frames":{"1"', '"frames":{"99"', 1), encoding="utf-8")
     done = run(str(broken), "--steps")

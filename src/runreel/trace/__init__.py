@@ -1,5 +1,5 @@
 """Trace formats 1 and 2: the model types, the keyframe/delta codec, format 2's calls table and
-the Python tracer, which writes format 1."""
+the Python tracer, which writes format 1, or format 2 when asked."""
 
 from runreel.trace.calls import CallTable
 from runreel.trace.codec import (

@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import runreel.reel
+import runreel.trace.tracer
 from runreel import __version__
 from runreel.cli import lines_in, main, parse_lines
 
@@ -322,6 +323,27 @@ def test_line_ranges(tmp_path: Path) -> None:
     script.write_text("a = 1\nb = 2\nc = 3\n")
     # Only the lines the file has: a huge range doesn't build billions of numbers.
     assert lines_in(parse_lines("2-99999999999"), script) == {2, 3}
+
+
+def test_format_2_is_written_on_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "f.py"
+    script.write_text(
+        "def g():\n    return 1\n\n\n"
+        'def f(a):\n    print("in f")\n    return [a, a] if g() else 0\n'
+    )
+    assert main(["run", str(script), "--call", "f(2)", "--format", "2"]) == 0
+    trace = embedded_trace(script.with_suffix(".reel.html"))
+    assert trace["schema"] == 2 and trace["stdout"] == [[1, "in f\n", 0]]
+    assert "7 steps · result [2, 2] · printed 1 line" in capsys.readouterr().out
+    monkeypatch.setattr(runreel.trace.tracer, "MAX_CALLS", 1)
+    assert main(["run", str(script), "--call", "f(2)", "--format", "2"]) == 0
+    # The result is shown from its label: recording stopped before f returned it.
+    assert "3 steps (truncated at the call limit) · result [2, 2]" in capsys.readouterr().out
+    assert main(["run", str(script), "--call", "nothing()", "--format", "2"]) == 1
+    error = "nothing() failed before any of its code ran: NameError: name 'nothing' is not defined"
+    assert error in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

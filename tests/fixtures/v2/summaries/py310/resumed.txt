@@ -1,0 +1,11 @@
+calls:
+   0 main: fresh, returned
+   1   main.<locals>.<listcomp>: fresh, returned
+   2     counter: began before, yielded
+   3     counter: resumes row 2, yielded
+   4   start_on_another_thread: fresh, returned
+   5   elsewhere: began before, yielded
+   6   never_started: fresh, raised
+exceptions:
+   0 ValueError at row 6 line 20: stopped in row 0 (thrown in)
+how: - - resume yield resume yield - - - resume yield - unwind -

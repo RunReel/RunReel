@@ -18,7 +18,11 @@ SEARCH = (ROOT / "examples" / "binary_search.py", "binary_search([1, 3, 4, 7, 9,
 # Programs that exercise every kind of event: generators (send, throw, close, yield from),
 # exceptions caught, re-raised and escaping, methods called from C, one-line loops,
 # comprehensions, asyncio, a second thread, generators started outside the recording, a
-# script reading input, and both filters.
+# script reading input, and both filters. Then the probes behind format 2's rules for yields,
+# unwinds, resumptions and exceptions (SPEC.md §5b.12): throw() and close() in every state,
+# with, @contextmanager, finally and nested try, iterators driven by C code, a throw() that
+# `yield from` passes on, generators collected while suspended, and asyncio retries and
+# cancelling.
 CASES: dict[str, tuple[Path, str | None, dict[str, Any]]] = {
     "binary search": (*SEARCH, {}),
     "BST insert": (ROOT / "examples" / "bst_insert.py", "build([5, 3, 8, 1, 4])", {}),
@@ -34,6 +38,10 @@ CASES: dict[str, tuple[Path, str | None, dict[str, Any]]] = {
     "script": (PROGRAMS / "script.py", None, {"stdin": "2\n7 3 9\n"}),
     "truncated": (ROOT / "examples" / "dijkstra.py", "dijkstra(G, 0)", {"max_steps": 20}),
     "selected lines": (*SEARCH, {"lines": range(3, 5)}),
+    "throws": (PROGRAMS / "throws.py", "main()", {}),
+    "cleanup": (PROGRAMS / "cleanup.py", "main()", {}),
+    "iterators": (PROGRAMS / "iterators.py", "main()", {}),
+    "retry": (PROGRAMS / "retry.py", "main()", {}),
 }
 
 
@@ -112,7 +120,7 @@ def test_the_monitoring_backend_needs_python_3_12() -> None:
 
 def test_an_unknown_backend_is_refused() -> None:
     with pytest.raises(ValueError, match="unknown backend"):
-        record(*SEARCH, backend="fast")  # type: ignore[arg-type]
+        record(*SEARCH, backend="fast")  # type: ignore[call-overload]
 
 
 def test_a_tracer_that_was_already_running_is_restored() -> None:

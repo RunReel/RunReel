@@ -1,0 +1,69 @@
+calls:
+   0 main: fresh, returned
+   1   everything: fresh, yielded
+   2     with_retries: fresh, yielded
+   3       flaky: fresh, yielded
+   4   everything: resumes row 1, yielded
+   5     with_retries: resumes row 2, yielded
+   6       flaky: resumes row 3, raised
+   7   everything: resumes row 1, yielded
+   8     with_retries: resumes row 2, yielded
+   9       flaky: fresh, yielded
+  10   everything: resumes row 1, yielded
+  11     with_retries: resumes row 2, yielded
+  12       flaky: resumes row 9, raised
+  13   everything: resumes row 1, yielded
+  14     with_retries: resumes row 2, yielded
+  15       flaky: fresh, yielded
+  16   everything: resumes row 1, yielded
+  17     with_retries: resumes row 2, returned
+  18       flaky: resumes row 15, returned
+  19     collect: fresh, yielded
+  20       collect.<locals>.<listcomp>: fresh, yielded
+  21         ticks: fresh, yielded
+  22   everything: resumes row 1, yielded
+  23     collect: resumes row 19, yielded
+  24       collect.<locals>.<listcomp>: resumes row 20, yielded
+  25         ticks: resumes row 21, yielded
+  26         ticks: resumes row 21, yielded
+  27   everything: resumes row 1, yielded
+  28     collect: resumes row 19, yielded
+  29       collect.<locals>.<listcomp>: resumes row 20, yielded
+  30         ticks: resumes row 21, yielded
+  31         ticks: resumes row 21, yielded
+  32   everything: resumes row 1, yielded
+  33     collect: resumes row 19, returned
+  34       collect.<locals>.<listcomp>: resumes row 20, returned
+  35         ticks: resumes row 21, yielded
+  36         ticks: resumes row 21, returned
+  37     cancel_one: fresh, yielded
+  38   sleepy: fresh, yielded
+  39   everything: resumes row 1, yielded
+  40     cancel_one: resumes row 37, yielded
+  41   sleepy: resumes row 38, returned
+  42   everything: resumes row 1, returned
+  43     cancel_one: resumes row 37, returned
+exceptions:
+   0 StopIteration at row 6 line 10: stopped in row 6 (internal)
+   1 ConnectionError at row 6 line 13: stopped in row 5
+   2 StopIteration at row 8 line 22: stopped in row 8 (internal)
+   3 StopIteration at row 12 line 10: stopped in row 12 (internal)
+   4 ConnectionError at row 12 line 13: stopped in row 11
+   5 StopIteration at row 14 line 22: stopped in row 14 (internal)
+   6 StopIteration at row 18 line 10: stopped in row 18 (internal)
+   7 StopIteration at row 17 line 20: stopped in row 17 (internal)
+   8 StopIteration at row 16 line 51: stopped in row 16 (internal)
+   9 StopIteration at row 25 line 28: stopped in row 25 (internal)
+  10 StopIteration at row 24 line 33: stopped in row 24 (internal)
+  11 StopIteration at row 30 line 28: stopped in row 30 (internal)
+  12 StopIteration at row 29 line 33: stopped in row 29 (internal)
+  13 StopIteration at row 35 line 28: stopped in row 35 (internal)
+  14 StopIteration at row 34 line 33: stopped in row 34 (internal)
+  15 StopAsyncIteration at row 34 line 33: stopped in row 34 (internal)
+  16 StopIteration at row 33 line 33: stopped in row 33 (internal, text from args)
+  17 StopIteration at row 32 line 51: stopped in row 32 (internal, text from args)
+  18 StopIteration at row 40 line 45: stopped in row 40 (internal)
+  19 CancelledError at row 41 line 38: stopped in row 41 (thrown in)
+  20 StopIteration at row 43 line 47: stopped in row 43 (internal)
+  21 StopIteration at row 42 line 51: stopped in row 42 (internal)
+how: - - - - yield yield yield resume resume resume unwind yield yield resume resume - yield yield yield resume resume resume unwind yield yield resume resume - yield yield yield resume resume resume - - - - - yield yield yield yield resume resume resume resume yield resume yield yield yield yield resume resume resume resume yield resume yield yield yield yield resume resume resume resume yield resume - - - - yield yield - yield resume resume yield yield resume - resume resume - - -

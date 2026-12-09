@@ -24,8 +24,12 @@ class Recorder(Protocol):
     file: str
     truncated: bool
 
-    def step(self, frame: FrameType, event: str, line: int, value: object = None) -> None:
-        """Record one state. value is the returned value or the exception, if any."""
+    def step(
+        self, frame: FrameType, event: str, line: int, value: object = None, how: str | None = None
+    ) -> None:
+        """Record one state. value is the returned value or the exception, if any. For a
+        return, how says whether the frame "return"ed, "yield"ed or "unwind"ed, when the source
+        knows; sys.settrace doesn't, and leaves it None."""
 
     def done(self, frame: FrameType) -> None:
         """A call has returned or unwound."""
@@ -117,7 +121,8 @@ if sys.version_info >= (3, 12) and hasattr(sys, "monitoring"):
 
         - call: PY_START, PY_RESUME and PY_THROW
         - line: LINE, plus a backward JUMP that stays on one line (a one-line loop going round)
-        - return: PY_RETURN and PY_YIELD with their value, PY_UNWIND with None
+        - return: PY_RETURN and PY_YIELD with their value, PY_UNWIND with None, each saying which
+          it was
         - exception: RAISE and STOP_ITERATION
 
         Only the thread that started recording is recorded, as with sys.settrace.
@@ -137,7 +142,7 @@ if sys.version_info >= (3, 12) and hasattr(sys, "monitoring"):
                 _E.LINE: self.on_line,
                 _E.JUMP: self.on_jump,
                 _E.PY_RETURN: self.on_return,
-                _E.PY_YIELD: self.on_return,
+                _E.PY_YIELD: self.on_yield,
                 _E.PY_UNWIND: self.on_unwind,
                 _E.RAISE: self.on_raise,
                 _E.STOP_ITERATION: self.on_raise,
@@ -227,14 +232,22 @@ if sys.version_info >= (3, 12) and hasattr(sys, "monitoring"):
         def on_return(self, code: CodeType, offset: int, value: object) -> object:
             if threading.get_ident() == self.thread:
                 frame = sys._getframe(1)
-                self.recorder.step(frame, "return", frame.f_lineno, value)
+                self.recorder.step(frame, "return", frame.f_lineno, value, "return")
+                self.recorder.done(frame)
+            return None
+
+        def on_yield(self, code: CodeType, offset: int, value: object) -> object:
+            # As on_return, written out: calling it would make sys._getframe(1) this frame.
+            if threading.get_ident() == self.thread:
+                frame = sys._getframe(1)
+                self.recorder.step(frame, "return", frame.f_lineno, value, "yield")
                 self.recorder.done(frame)
             return None
 
         def on_unwind(self, code: CodeType, offset: int, exception: BaseException) -> object:
             if self.ours(code):
                 frame = sys._getframe(1)
-                self.recorder.step(frame, "return", frame.f_lineno, None)
+                self.recorder.step(frame, "return", frame.f_lineno, None, "unwind")
                 self.recorder.done(frame)
             return None
 

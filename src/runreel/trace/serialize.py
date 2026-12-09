@@ -44,6 +44,8 @@ MAX_ITEMS = 200  # items shown per collection; the rest are counted in "more"
 MAX_OBJECTS = 1000  # objects shown per step; any further ones become placeholders
 MAX_STR = 1000  # characters kept of a string
 MAX_REPR = 200  # characters kept of an object's printed form
+LABEL_STR = 60  # format 2: characters kept of a string in a table
+LABEL_PRINTED = 40  # and of the printed form a label carries
 SAFE_INT = 2**53 - 1  # larger integers lose precision in JavaScript, so they are tagged
 # Memory addresses in printed forms, as in "<function f at 0x7f3a2c1b>". They change on every
 # run, so keeping them would make two recordings of the same program differ. Only an address
@@ -153,7 +155,9 @@ class _Sent:
 class Serializer:
     """Serialises the values of one run. Call value() for each root, then heap() once per step."""
 
-    def __init__(self, *, max_items: int = MAX_ITEMS, max_objects: int = MAX_OBJECTS) -> None:
+    def __init__(
+        self, *, max_items: int = MAX_ITEMS, max_objects: int = MAX_OBJECTS, v2: bool = False
+    ) -> None:
         self.max_items, self.max_objects = max_items, max_objects
         self._ids: dict[int, int] = {}  # id() of a live object -> its trace id
         self._kept: list[object] = []  # holds every object seen, so id() is never reused
@@ -166,6 +170,13 @@ class Serializer:
         # id from being reused, and which a lookup checks it was given.
         self._through: dict[int, tuple[type, type | None]] = {}
         self._plain: dict[int, tuple[type, bool]] = {}
+        # Format 2 (SPEC.md §5b.3) gives each object's class as an index in a table of classes:
+        # objs[oid - 1] is the class object oid had when first seen, and heap objects carry c,
+        # their class now. Format 1 heap objects carry only cls, the class's name.
+        self.v2 = v2
+        self.objs: list[int] = []
+        self.classes: list[list[str]] = []  # [module, qualname], or with name if it differs
+        self._class_rows: dict[int, tuple[type, int]] = {}  # id(class) -> (class, its index)
 
     def value(self, x: object) -> Value:
         """The trace value of x. An object is also queued for the next heap()."""
@@ -209,7 +220,8 @@ class Serializer:
             if oid in heap:
                 continue
             if len(heap) >= cap:
-                heap[oid] = self._skip(x)
+                if not self.v2:  # format 2 leaves them out: a reader shows a missing one as …
+                    heap[oid] = self._skip(x)
                 continue
             sent, cls = sent_of(oid), type(x)
             if sent is not None and cls is sent.cls:
@@ -256,18 +268,63 @@ class Serializer:
     def _ref(self, x: object) -> Value:
         oid = self._ids.get(id(x))
         if oid is None:
-            self._kept.append(x)
-            oid = len(self._kept)
-            self._ids[id(x)] = oid
-            self._refs[oid] = {"ref": oid}
+            oid = self._new_id(x)
         self._pending.append(x)
+        return self._refs[oid]
+
+    def _new_id(self, x: object) -> int:
+        """Give x its trace id, and keep it, so id(x) isn't reused while the run is recorded."""
+        self._kept.append(x)
+        oid = len(self._kept)
+        self._ids[id(x)] = oid
+        self._refs[oid] = {"ref": oid}
+        if self.v2:
+            self.objs.append(self.class_of(type(x)))
+        return oid
+
+    def class_of(self, cls: type) -> int:
+        """cls's index in classes, added the first time a class is seen. Classes are matched
+        by identity, so two classes with the same name get a row each."""
+        known = self._class_rows.get(id(cls))
+        if known is None or known[0] is not cls:
+            known = self._class_rows[id(cls)] = (cls, len(self.classes))
+            self.classes.append(_class_row(cls))
+        return known[1]
+
+    def label(self, x: object) -> Value:
+        """x as a format 2 table gives it (SPEC.md §5b.7): a scalar as itself, a string cut at
+        60 characters, a tuple or frozenset of up to 4 scalars as {"cls", "p"}, and anything
+        else as a reference, with "p", a short printed form, for a small list, dict or set of
+        scalars and for a class, function or module. A reference gives x an id without queuing
+        it for the next heap(), so labels don't change what steps show."""
+        t = type(x)
+        if x is None or t is bool or t is float:
+            return self.value(x)
+        if t is int:
+            n = cast(int, x)
+            if -SAFE_INT <= n <= SAFE_INT:
+                return n
+            return {"cls": self.class_of(int), "p": _cut(printed(n), LABEL_PRINTED)}
+        if t is str:
+            s = cast(str, x)
+            return s if len(s) <= LABEL_STR else s[:LABEL_STR] + "…"
+        if (t is tuple or t is frozenset) and _few_scalars(x):
+            return {"cls": self.class_of(t), "p": _cut(printed(x), LABEL_PRINTED)}
+        oid = self._ids.get(id(x))
+        if oid is None:
+            oid = self._new_id(x)
+        if ((t is list or t is dict or t is set) and _few_scalars(x)) or issubclass(t, _NAMED):
+            return {"ref": oid, "p": _cut(printed(x), LABEL_PRINTED)}
         return self._refs[oid]
 
     def _object(self, x: object, oid: int) -> HeapObject:
         kind = _kind(x)
         if kind == "repr":
             self._made += 1
-            return {"t": "repr", "cls": _name(type(x)), "v": printed(x)}
+            shown: HeapObject = {"t": "repr", "cls": _name(type(x)), "v": printed(x)}
+            if self.v2:
+                shown["c"] = self.class_of(type(x))
+            return shown
         size, parts = _parts(x, kind, self.max_items, self._reader(type(x)))
         sent = self._sent.get(oid)
         if (
@@ -281,6 +338,8 @@ class Serializer:
             return sent.obj
         start = len(self._pending)
         obj = self._build(x, kind, size, parts)
+        if self.v2:
+            obj["c"] = self.class_of(type(x))
         self._made += 1
         half = len(parts) // 2 if kind == "map" else size if kind == "obj" else len(parts)
         first, second, children = parts[:half], parts[half:], self._pending[start:]
@@ -337,6 +396,37 @@ class Serializer:
         if size > len(obj["items"]):
             obj["more"] = size - len(obj["items"])
         return obj
+
+
+# What a label names by its printed form, as well as by its id: classes, functions, modules.
+_NAMED = (type, types.FunctionType, types.BuiltinFunctionType, types.ModuleType)
+
+
+def _class_row(cls: type) -> list[str]:
+    """A format 2 classes row: [module, qualname], with the name too if it isn't the last
+    part of the qualname. Read through type's own descriptors, never a metaclass."""
+    qualname = _exact_str(_QUALNAME.__get__(cls)) or "?"
+    try:
+        module = _exact_str(_MODULE.__get__(cls)) or "?"
+    except AttributeError:  # its namespace has lost __module__
+        module = "?"
+    name = _name(cls)
+    return [module, qualname] if qualname.rpartition(".")[2] == name else [module, qualname, name]
+
+
+def _few_scalars(x: object) -> bool:
+    """Whether a built-in collection holds at most 4 items, each a plain scalar (for a dict,
+    its keys and values)."""
+    items: Any = x
+    if len(items) > 4:
+        return False
+    if type(x) is dict:
+        return all(map(_plain, items.keys())) and all(map(_plain, items.values()))
+    return all(map(_plain, items))
+
+
+def _cut(text: str, width: int) -> str:
+    return text if len(text) <= width else text[:width] + "…"
 
 
 def _kind(x: object) -> Kind:
@@ -535,6 +625,21 @@ def described(error: BaseException) -> str:
             text = without_addresses(text)
             return f"{_name(cls)}: {text}" if text else _name(cls)
     return printed(error)
+
+
+def exception_text(error: BaseException) -> tuple[str, bool]:
+    """Format 2's text for an exception (SPEC.md §5b.12), and whether it was built from its
+    arguments: its message, as str() gives it, when a built-in __str__ prints it from plain
+    values, which runs none of the program's code; otherwise Type(args), as printed() writes
+    it. Without memory addresses, and cut to MAX_REPR characters."""
+    if _str_built_in(type(error)) and _plain_parts(error):
+        try:
+            text = str(error)
+        except Exception:  # such as an argument with too many digits to print
+            pass
+        else:
+            return _cut(without_addresses(text), MAX_REPR), False
+    return printed(error), True
 
 
 def _str_built_in(cls: type) -> bool:

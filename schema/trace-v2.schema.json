@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RunReel/RunReel/blob/main/schema/trace-v2.schema.json",
+  "title": "RunReel trace, version 2",
+  "description": "One run of a program: format 1's steps for the code whose lines are recorded, plus tables beside them, a row for every call of project code and every exception that reaches it, and the files, functions and classes they name. See SPEC.md §5b. Within format 2, only optional additions that readers can ignore are allowed; any change of meaning is format 3.",
+  "type": "object",
+  "properties": {
+    "schema": { "const": 2 },
+    "language": { "const": "python" },
+    "python": { "type": "string" },
+    "run": {
+      "type": "object",
+      "properties": {
+        "how": { "enum": ["script", "call", "module", "test"] },
+        "entry": { "type": "string" },
+        "file": { "$ref": "#/$defs/index" },
+        "focus": { "type": "array", "items": { "type": "string" } },
+        "lines": {
+          "description": "--lines ranges, as [file, from, to].",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [{ "$ref": "#/$defs/index" }, { "$ref": "#/$defs/line" }, { "$ref": "#/$defs/line" }],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      },
+      "required": ["how", "entry", "file", "focus"],
+      "additionalProperties": false
+    },
+    "files": { "type": "array", "items": { "$ref": "#/$defs/file" } },
+    "fns": { "type": "array", "items": { "$ref": "#/$defs/fn" } },
+    "classes": {
+      "description": "[module, qualname], or [module, qualname, name] when the class's name isn't the last part of its qualname.",
+      "type": "array",
+      "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 3 }
+    },
+    "objs": {
+      "description": "objs[oid - 1] is the class of object oid, as an index in classes, for every id the trace uses.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/index" }
+    },
+    "calls": { "$ref": "#/$defs/calls" },
+    "exceptions": { "$ref": "#/$defs/exceptions" },
+    "steps": {
+      "description": "Empty when no code's lines were recorded.",
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/step", "required": ["key"] }],
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "masks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "why": { "type": "string" }, "as": { "type": "string" } },
+        "required": ["why", "as"],
+        "additionalProperties": false
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "steps": { "$ref": "#/$defs/index" },
+        "calls": { "$ref": "#/$defs/index" },
+        "objects": { "$ref": "#/$defs/index" },
+        "over": {
+          "type": "object",
+          "properties": { "exceptions": { "$ref": "#/$defs/index" }, "labels": { "$ref": "#/$defs/index" } },
+          "additionalProperties": false
+        }
+      },
+      "required": ["steps", "calls", "objects"],
+      "additionalProperties": false
+    },
+    "resynced": { "$ref": "#/$defs/index" },
+    "result": { "$ref": "#/$defs/label" },
+    "error": {
+      "type": "object",
+      "properties": { "text": { "type": "string" }, "x": { "$ref": "#/$defs/exception" } },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "stdout": {
+      "description": "[the last step before the write or -1, the text, the running call or -1]",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [{ "type": "integer", "minimum": -1 }, { "type": "string" }, { "type": "integer", "minimum": -1 }],
+        "minItems": 3,
+        "maxItems": 3
+      }
+    },
+    "truncated": { "enum": ["steps", "lines", "calls", "size"] },
+    "stopped": { "enum": ["timeout", "interrupt"] }
+  },
+  "required": ["schema", "language", "python", "run", "files", "fns", "classes", "objs", "calls", "exceptions", "steps", "limits"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": { "type": "integer", "minimum": 0 },
+    "index": { "type": "integer", "minimum": 0 },
+    "line": { "type": "integer", "minimum": 0 },
+    "exception": {
+      "description": "An index in exceptions, or -1 when the table was full or the exception never reached project code.",
+      "type": "integer",
+      "minimum": -1
+    },
+    "tagged": {
+      "description": "Format 1's tagged values, plus a secret left out.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": { "inf": { "enum": [1, -1] } },
+          "required": ["inf"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "nan": { "const": 1 } },
+          "required": ["nan"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "bigint": { "type": "string", "pattern": "^-?[0-9]+$" } },
+          "required": ["bigint"],
+          "additionalProperties": false
+        },
+        {
+          "description": "A float as Python prints it, where a JSON reader would print it differently: 1.0, -0.0, 1e-05.",
+          "type": "object",
+          "properties": { "float": { "type": "string", "pattern": "^-?[0-9]+(\\.[0-9]+)?(e[+-][0-9]+)?$" } },
+          "required": ["float"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The n-th distinct secret in the run, left out.",
+          "type": "object",
+          "properties": { "masked": { "type": "integer", "minimum": 1 } },
+          "required": ["masked"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "value": {
+      "description": "A value in a step: a JSON scalar, a heap reference, or a tagged value.",
+      "oneOf": [
+        { "type": ["null", "boolean", "number", "string"] },
+        {
+          "type": "object",
+          "properties": { "ref": { "$ref": "#/$defs/id" } },
+          "required": ["ref"],
+          "additionalProperties": false
+        },
+        { "$ref": "#/$defs/tagged" }
+      ]
+    },
+    "label": {
+      "description": "A value in a table: as in a step, but a reference may carry p, a printed form of at most 40 characters, and an object whose identity isn't tracked is {cls, p?}.",
+      "oneOf": [
+        { "type": ["null", "boolean", "number", "string"] },
+        {
+          "type": "object",
+          "properties": { "ref": { "$ref": "#/$defs/id" }, "p": { "type": "string" } },
+          "required": ["ref"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": { "cls": { "$ref": "#/$defs/index" }, "p": { "type": "string" } },
+          "required": ["cls"],
+          "additionalProperties": false
+        },
+        { "$ref": "#/$defs/tagged" }
+      ]
+    },
+    "file": {
+      "oneOf": [
+        {
+          "description": "A file with focused code, whole. tries gives each try statement's except clauses as [header line, first body line, last body line, trivial].",
+          "type": "object",
+          "properties": {
+            "path": { "type": "string" },
+            "text": { "type": "string" },
+            "tries": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [{ "$ref": "#/$defs/line" }, { "$ref": "#/$defs/line" }, { "$ref": "#/$defs/line" }, { "enum": [0, 1] }],
+                  "minItems": 4,
+                  "maxItems": 4
+                }
+              }
+            }
+          },
+          "required": ["path", "text"],
+          "additionalProperties": false
+        },
+        {
+          "description": "A file without focused code: the spans of the functions that ran, as [first line, text].",
+          "type": "object",
+          "properties": {
+            "path": { "type": "string" },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [{ "$ref": "#/$defs/line" }, { "type": "string" }],
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "required": ["path", "parts"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "fn": {
+      "description": "[file, qualname, line, params, flags]. flags: 1 generator, 2 coroutine, 4 async generator, 8 class body, 16 module body, 32 lambda, 64 comprehension or generator expression, 128 focused, 256 qualname derived.",
+      "type": "array",
+      "prefixItems": [
+        { "$ref": "#/$defs/index" },
+        { "type": "string" },
+        { "$ref": "#/$defs/line" },
+        { "type": "array", "items": { "type": "string" } },
+        { "type": "integer", "minimum": 0, "maximum": 511 }
+      ],
+      "minItems": 5,
+      "maxItems": 5
+    },
+    "calls": {
+      "description": "A row for every activation of project code, in the order they began, as columns of equal length. See SPEC.md §5b.4.",
+      "type": "object",
+      "properties": {
+        "f": { "type": "array", "items": { "$ref": "#/$defs/index" } },
+        "d": { "type": "array", "items": { "$ref": "#/$defs/index" } },
+        "fr": { "type": "array", "items": { "type": "integer", "minimum": -1 } },
+        "ln": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+        "s": { "type": "array", "items": { "$ref": "#/$defs/index" } },
+        "n": { "type": "array", "items": { "$ref": "#/$defs/index" } },
+        "a": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/label" } } },
+        "o": { "type": "array", "items": { "enum": [0, 1, 2, 3] } },
+        "r": { "type": "array", "items": { "$ref": "#/$defs/label" } },
+        "w": {
+          "description": "What a call without lines changed in the objects passed to it, by row, with a trailing count of the writes left out.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9]+$" },
+          "additionalProperties": {
+            "type": "array",
+            "items": { "anyOf": [{ "$ref": "#/$defs/write" }, { "$ref": "#/$defs/index" }] }
+          }
+        }
+      },
+      "required": ["f", "d", "fr", "ln", "s", "n", "a", "o", "r"],
+      "additionalProperties": false
+    },
+    "write": {
+      "description": "[oid, 0, key, old, new] a key changed; [oid, 1, key, new] added; [oid, 2, key, old] removed; [oid, 3, old length, new length] items changed beyond what is listed.",
+      "oneOf": [
+        {
+          "type": "array",
+          "prefixItems": [{ "$ref": "#/$defs/id" }, { "const": 0 }, { "$ref": "#/$defs/label" }, { "$ref": "#/$defs/label" }, { "$ref": "#/$defs/label" }],
+          "minItems": 5,
+          "maxItems": 5
+        },
+        {
+          "type": "array",
+          "prefixItems": [{ "$ref": "#/$defs/id" }, { "enum": [1, 2] }, { "$ref": "#/$defs/label" }, { "$ref": "#/$defs/label" }],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        {
+          "type": "array",
+          "prefixItems": [{ "$ref": "#/$defs/id" }, { "const": 3 }, { "$ref": "#/$defs/index" }, { "$ref": "#/$defs/index" }],
+          "minItems": 4,
+          "maxItems": 4
+        }
+      ]
+    },
+    "exceptions": {
+      "description": "A row for every exception that reaches project code, in the order they were first seen, as columns of equal length. See SPEC.md §5b.5.",
+      "type": "object",
+      "properties": {
+        "cls": { "type": "array", "items": { "$ref": "#/$defs/index" } },
+        "text": { "type": "array", "items": { "type": "string" } },
+        "c": { "type": "array", "items": { "$ref": "#/$defs/index" } },
+        "ln": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+        "fate": { "type": "array", "items": { "enum": [0, 1, 2] } },
+        "by": { "type": "array", "items": { "type": "integer", "minimum": -1 } },
+        "ctx": { "type": "array", "items": { "type": "integer", "minimum": -1 } },
+        "fl": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 31 } }
+      },
+      "required": ["cls", "text", "c", "ln", "fate", "by", "ctx", "fl"],
+      "additionalProperties": false
+    },
+    "pair": {
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/value" }, { "$ref": "#/$defs/value" }],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "object": {
+      "description": "A heap object as a step sends it whole. Its class is the one objs gives, unless c gives another, as an index in classes.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "t": { "const": "seq" },
+            "c": { "$ref": "#/$defs/index" },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/value" } },
+            "more": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["t", "items"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "t": { "const": "map" },
+            "c": { "$ref": "#/$defs/index" },
+            "items": { "type": "array", "items": { "$ref": "#/$defs/pair" } },
+            "more": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["t", "items"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "t": { "const": "obj" },
+            "c": { "$ref": "#/$defs/index" },
+            "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" } }
+          },
+          "required": ["t", "fields"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "t": { "const": "repr" },
+            "c": { "$ref": "#/$defs/index" },
+            "v": { "type": "string" }
+          },
+          "required": ["t", "v"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "item": {
+      "description": "An item of a seq (a value) or of a map (a [key, value] pair).",
+      "anyOf": [{ "$ref": "#/$defs/value" }, { "$ref": "#/$defs/pair" }]
+    },
+    "op": {
+      "description": "One edit to items. [index, item] replaces one item; [start, count, items] removes count items from start and inserts items there.",
+      "oneOf": [
+        {
+          "type": "array",
+          "prefixItems": [{ "$ref": "#/$defs/id" }, { "$ref": "#/$defs/item" }],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            { "$ref": "#/$defs/id" },
+            { "$ref": "#/$defs/id" },
+            { "type": "array", "items": { "$ref": "#/$defs/item" } }
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ]
+    },
+    "objectPatch": {
+      "description": "Changes to an object that keeps its t and class, as in format 1.",
+      "type": "object",
+      "properties": {
+        "ops": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/op" } },
+        "set": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" } },
+        "del": { "type": "array", "items": { "type": "string" } },
+        "more": { "type": "integer", "minimum": 0 }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    },
+    "framePatch": {
+      "description": "Changes to one call frame. f, its function as an index in fns, is sent when the frame appears on the stack; line only when it can't be inferred (the top frame's line is the step's line).",
+      "type": "object",
+      "properties": {
+        "f": { "$ref": "#/$defs/index" },
+        "line": { "$ref": "#/$defs/line" },
+        "set": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" } },
+        "del": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    },
+    "step": {
+      "description": "Format 1's step, with st for stack changes on deltas, f for fn, objects without cls, how, and x for exc. See SPEC.md §5b.6.",
+      "type": "object",
+      "properties": {
+        "ev": { "enum": ["call", "line", "return", "exception"] },
+        "line": { "$ref": "#/$defs/line" },
+        "key": { "const": true },
+        "stack": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "st": {
+          "description": "[keep, ...push]: keep the first keep frame ids, then push these.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/id" },
+          "minItems": 1
+        },
+        "frames": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9]+$" },
+          "additionalProperties": { "$ref": "#/$defs/framePatch" }
+        },
+        "heap": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9]+$" },
+          "additionalProperties": {
+            "oneOf": [{ "$ref": "#/$defs/object" }, { "$ref": "#/$defs/objectPatch" }]
+          }
+        },
+        "gc": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "ret": { "$ref": "#/$defs/value" },
+        "how": { "enum": ["resume", "yield", "unwind"] },
+        "x": { "$ref": "#/$defs/exception" }
+      },
+      "required": ["ev", "line"],
+      "additionalProperties": false
+    }
+  }
+}

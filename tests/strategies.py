@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import copy
+from typing import Any, cast
 
 from hypothesis import strategies as st
 
-from runreel.trace import Event, HeapObject, State, Value
+from runreel.trace import Event, HeapObject, How, State, Value
 
 EVENTS: list[Event] = ["call", "line", "return", "exception"]
 NAMES = ["a", "b", "i", "j", "lo", "hi", "best", "node"]
@@ -143,3 +144,49 @@ def state_sequences(draw: st.DrawFn) -> list[State]:
             state["exc"] = draw(st.text(max_size=10))
         states.append(copy.deepcopy(state))
     return states
+
+
+FNS = ["f", "g", "h"]  # the functions state_sequences() calls, as fns lists them
+CLASSES = ["list", "tuple", "deque", "dict", "Node", "function"]  # and its objects' classes
+
+
+def v2_tables(objs: list[int]) -> dict[str, Any]:
+    """The tables a format 2 decoder takes names from, for runs from v2_runs()."""
+    return {
+        "fns": [[0, name, 1, [], 0] for name in FNS],
+        "classes": [["builtins", name] for name in CLASSES],
+        "objs": objs,
+    }
+
+
+@st.composite
+def v2_runs(draw: st.DrawFn) -> tuple[list[State], list[int]]:
+    """A format 2 run and its objs table. The states are state_sequences()', with each frame's
+    f and each object's c added, x in place of exc, and some calls resumed and some returns
+    made yields or unwinds. objs gives each object the class it was first seen with, except a
+    few, so that some objects are sent with c."""
+    states = draw(state_sequences())
+    first: dict[int, int] = {}
+    for state in states:
+        for frame in state["stack"]:
+            frame["f"] = FNS.index(frame["fn"])
+        for oid, obj in state["heap"].items():
+            obj["c"] = CLASSES.index(obj["cls"])
+            first.setdefault(oid, obj["c"])
+        if state["ev"] == "exception":
+            del state["exc"]
+            state["x"] = draw(st.integers(-1, 5))
+        elif state["ev"] == "call" and draw(st.booleans()):
+            state["how"] = "resume"
+        elif state["ev"] == "return":
+            how = draw(st.sampled_from(["", "yield", "unwind"]))
+            if how == "unwind":
+                del state["ret"]
+                state["x"] = draw(st.integers(-1, 5))
+            if how:
+                state["how"] = cast(How, how)
+    objs = [first.get(oid, 0) for oid in range(1, max(first, default=0) + 1)]
+    for oid in draw(st.lists(st.sampled_from(sorted(first) or [0]), max_size=3)):
+        if 0 < oid <= len(objs):
+            objs[oid - 1] = (objs[oid - 1] + 1) % len(CLASSES)  # not its class: sent with c
+    return states, objs

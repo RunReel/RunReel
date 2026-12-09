@@ -1,0 +1,1698 @@
+{
+  "trace": {
+    "schema": 2,
+    "language": "python",
+    "python": "3.13.16",
+    "run": {
+      "how": "call",
+      "entry": "demo('s3cret')",
+      "file": 0,
+      "focus": [
+        "sample.front",
+        "sample.ticks",
+        "sample.check"
+      ]
+    },
+    "files": [
+      {
+        "path": "sample.py",
+        "text": "import math\n\n\ndef lowest(a, key=abs):\n    best, low = 0, math.inf\n    for i in range(len(a)):\n        if key(a[i]) < low:\n            best, low = i, key(a[i])\n    return best\n\n\ndef front(a, log):\n    m = lowest(a)\n    a[0], a[m] = a[m], a[0]\n    log.append(m)\n    return a\n\n\ndef ticks(n):\n    for i in range(n):\n        try:\n            yield i\n        except KeyError:\n            pass\n\n\ndef check(token):\n    if not token:\n        raise ValueError(\"empty\")\n    return len(token)\n\n\ndef demo(api_token):\n    a = front([3, -1], [])\n    clock = ticks(2)\n    first = next(clock)\n    second = clock.throw(KeyError(\"late\"))\n    rest = list(clock)\n    try:\n        check(\"\")\n    except ValueError:\n        pass\n    return len(api_token) + first + second + len(rest)\n",
+        "tries": [
+          [
+            [
+              23,
+              24,
+              24,
+              1
+            ]
+          ],
+          [
+            [
+              41,
+              42,
+              42,
+              1
+            ]
+          ]
+        ]
+      }
+    ],
+    "fns": [
+      [
+        0,
+        "demo",
+        33,
+        [
+          "api_token"
+        ],
+        0
+      ],
+      [
+        0,
+        "front",
+        12,
+        [
+          "a",
+          "log"
+        ],
+        128
+      ],
+      [
+        0,
+        "lowest",
+        4,
+        [
+          "a",
+          "key"
+        ],
+        0
+      ],
+      [
+        0,
+        "ticks",
+        19,
+        [
+          "n"
+        ],
+        129
+      ],
+      [
+        0,
+        "check",
+        27,
+        [
+          "token"
+        ],
+        128
+      ]
+    ],
+    "classes": [
+      [
+        "builtins",
+        "list"
+      ],
+      [
+        "builtins",
+        "builtin_function_or_method"
+      ],
+      [
+        "builtins",
+        "generator"
+      ],
+      [
+        "builtins",
+        "KeyError"
+      ],
+      [
+        "builtins",
+        "ValueError"
+      ]
+    ],
+    "objs": [
+      0,
+      0,
+      1,
+      2,
+      0
+    ],
+    "calls": {
+      "f": [
+        0,
+        1,
+        2,
+        3,
+        3,
+        3,
+        4
+      ],
+      "d": [
+        0,
+        1,
+        2,
+        1,
+        1,
+        1,
+        1
+      ],
+      "fr": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "ln": [
+        0,
+        34,
+        13,
+        36,
+        37,
+        38,
+        40
+      ],
+      "s": [
+        0,
+        0,
+        2,
+        4,
+        5,
+        8,
+        3
+      ],
+      "n": [
+        27,
+        6,
+        0,
+        5,
+        8,
+        3,
+        5
+      ],
+      "a": [
+        [
+          {
+            "masked": 1
+          }
+        ],
+        [
+          {
+            "ref": 1
+          },
+          {
+            "ref": 2
+          }
+        ],
+        [
+          {
+            "ref": 1
+          },
+          {
+            "ref": 3,
+            "p": "<built-in function abs>"
+          }
+        ],
+        [
+          2
+        ],
+        [],
+        [],
+        [
+          ""
+        ]
+      ],
+      "o": [
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        2
+      ],
+      "r": [
+        7,
+        {
+          "ref": 1
+        },
+        1,
+        0,
+        1,
+        null,
+        1
+      ]
+    },
+    "exceptions": {
+      "cls": [
+        3,
+        4
+      ],
+      "text": [
+        "'late'",
+        "empty"
+      ],
+      "c": [
+        4,
+        6
+      ],
+      "ln": [
+        22,
+        29
+      ],
+      "fate": [
+        0,
+        0
+      ],
+      "by": [
+        4,
+        0
+      ],
+      "ctx": [
+        -1,
+        -1
+      ],
+      "fl": [
+        4,
+        0
+      ]
+    },
+    "steps": [],
+    "masks": [
+      {
+        "why": "name",
+        "as": "api_token"
+      }
+    ],
+    "limits": {
+      "steps": 5000,
+      "calls": 50000,
+      "objects": 250
+    },
+    "result": 7
+  },
+  "states": [
+    {
+      "ev": "call",
+      "line": 12,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 34,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            }
+          }
+        },
+        {
+          "fid": 2,
+          "fn": "front",
+          "f": 1,
+          "line": 12,
+          "locals": {
+            "a": {
+              "ref": 1
+            },
+            "log": {
+              "ref": 2
+            }
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            3,
+            -1
+          ]
+        },
+        "2": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 13,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 34,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            }
+          }
+        },
+        {
+          "fid": 2,
+          "fn": "front",
+          "f": 1,
+          "line": 13,
+          "locals": {
+            "a": {
+              "ref": 1
+            },
+            "log": {
+              "ref": 2
+            }
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            3,
+            -1
+          ]
+        },
+        "2": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 14,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 34,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            }
+          }
+        },
+        {
+          "fid": 2,
+          "fn": "front",
+          "f": 1,
+          "line": 14,
+          "locals": {
+            "a": {
+              "ref": 1
+            },
+            "log": {
+              "ref": 2
+            },
+            "m": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            3,
+            -1
+          ]
+        },
+        "2": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 15,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 34,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            }
+          }
+        },
+        {
+          "fid": 2,
+          "fn": "front",
+          "f": 1,
+          "line": 15,
+          "locals": {
+            "a": {
+              "ref": 1
+            },
+            "log": {
+              "ref": 2
+            },
+            "m": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "2": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 16,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 34,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            }
+          }
+        },
+        {
+          "fid": 2,
+          "fn": "front",
+          "f": 1,
+          "line": 16,
+          "locals": {
+            "a": {
+              "ref": 1
+            },
+            "log": {
+              "ref": 2
+            },
+            "m": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "2": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "ev": "return",
+      "line": 16,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 34,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            }
+          }
+        },
+        {
+          "fid": 2,
+          "fn": "front",
+          "f": 1,
+          "line": 16,
+          "locals": {
+            "a": {
+              "ref": 1
+            },
+            "log": {
+              "ref": 2
+            },
+            "m": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "2": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            1
+          ]
+        }
+      },
+      "ret": {
+        "ref": 1
+      }
+    },
+    {
+      "ev": "call",
+      "line": 19,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 36,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            }
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 19,
+          "locals": {
+            "n": 2
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 20,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 36,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            }
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 20,
+          "locals": {
+            "n": 2
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 21,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 36,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            }
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 21,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 22,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 36,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            }
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 22,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "return",
+      "line": 22,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 36,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            }
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 22,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      },
+      "how": "yield",
+      "ret": 0
+    },
+    {
+      "ev": "call",
+      "line": 22,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 22,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      },
+      "how": "resume"
+    },
+    {
+      "ev": "exception",
+      "line": 22,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 22,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      },
+      "x": 0
+    },
+    {
+      "ev": "line",
+      "line": 23,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 23,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 24,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 24,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 20,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 20,
+          "locals": {
+            "n": 2,
+            "i": 0
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 21,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 21,
+          "locals": {
+            "n": 2,
+            "i": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 22,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 22,
+          "locals": {
+            "n": 2,
+            "i": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "return",
+      "line": 22,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 37,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 22,
+          "locals": {
+            "n": 2,
+            "i": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      },
+      "how": "yield",
+      "ret": 1
+    },
+    {
+      "ev": "call",
+      "line": 22,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 38,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 22,
+          "locals": {
+            "n": 2,
+            "i": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      },
+      "how": "resume"
+    },
+    {
+      "ev": "line",
+      "line": 20,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 38,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 20,
+          "locals": {
+            "n": 2,
+            "i": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      }
+    },
+    {
+      "ev": "return",
+      "line": 20,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 38,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1
+          }
+        },
+        {
+          "fid": 4,
+          "fn": "ticks",
+          "f": 3,
+          "line": 20,
+          "locals": {
+            "n": 2,
+            "i": 1
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        }
+      },
+      "ret": null
+    },
+    {
+      "ev": "call",
+      "line": 27,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 40,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1,
+            "rest": {
+              "ref": 5
+            }
+          }
+        },
+        {
+          "fid": 7,
+          "fn": "check",
+          "f": 4,
+          "line": 27,
+          "locals": {
+            "token": ""
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        },
+        "5": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 28,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 40,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1,
+            "rest": {
+              "ref": 5
+            }
+          }
+        },
+        {
+          "fid": 7,
+          "fn": "check",
+          "f": 4,
+          "line": 28,
+          "locals": {
+            "token": ""
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        },
+        "5": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "ev": "line",
+      "line": 29,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 40,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1,
+            "rest": {
+              "ref": 5
+            }
+          }
+        },
+        {
+          "fid": 7,
+          "fn": "check",
+          "f": 4,
+          "line": 29,
+          "locals": {
+            "token": ""
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        },
+        "5": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      }
+    },
+    {
+      "ev": "exception",
+      "line": 29,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 40,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1,
+            "rest": {
+              "ref": 5
+            }
+          }
+        },
+        {
+          "fid": 7,
+          "fn": "check",
+          "f": 4,
+          "line": 29,
+          "locals": {
+            "token": ""
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        },
+        "5": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      },
+      "x": 1
+    },
+    {
+      "ev": "return",
+      "line": 29,
+      "stack": [
+        {
+          "fid": 1,
+          "fn": "demo",
+          "f": 0,
+          "line": 40,
+          "locals": {
+            "api_token": {
+              "masked": 1
+            },
+            "a": {
+              "ref": 1
+            },
+            "clock": {
+              "ref": 4
+            },
+            "first": 0,
+            "second": 1,
+            "rest": {
+              "ref": 5
+            }
+          }
+        },
+        {
+          "fid": 7,
+          "fn": "check",
+          "f": 4,
+          "line": 29,
+          "locals": {
+            "token": ""
+          }
+        }
+      ],
+      "heap": {
+        "1": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": [
+            -1,
+            3
+          ]
+        },
+        "4": {
+          "t": "repr",
+          "cls": "generator",
+          "c": 2,
+          "v": "<generator object ticks>"
+        },
+        "5": {
+          "t": "seq",
+          "cls": "list",
+          "c": 0,
+          "items": []
+        }
+      },
+      "how": "unwind",
+      "x": 1
+    }
+  ]
+}

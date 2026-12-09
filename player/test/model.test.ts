@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Step } from "../src/core/trace";
-import { actionForKey, endNote, firstSteps, moveMs, printedBy, SPEEDS, stepFromHash, stepMs, type TraceFile } from "../src/ui/model";
+import { actionForKey, endNote, firstSteps, hashForStep, moveMs, printedBy, SPEEDS, stepFromHash, stepMs, type TraceFile } from "../src/ui/model";
 
 describe("player model", () => {
   it("finds the first step that runs each line", () => {
@@ -37,11 +37,19 @@ describe("player model", () => {
     for (const speed of SPEEDS.filter((s) => s <= 1)) expect(moveMs(speed)).toBeLessThan(stepMs(speed));
   });
 
-  it("reads #step=n links and keeps them in range", () => {
-    expect(stepFromHash("#step=12", 50)).toBe(12);
+  it("reads #step=n links from 1, as the counter counts, and keeps them in range", () => {
+    expect(stepFromHash("#step=12", 50)).toBe(11);
+    expect(stepFromHash("#step=1", 50)).toBe(0);
+    expect(stepFromHash("#step=0", 50)).toBe(0);
     expect(stepFromHash("#step=99", 50)).toBe(49);
     expect(stepFromHash("", 50)).toBe(0);
     expect(stepFromHash("#other", 50)).toBe(0);
+  });
+
+  it("writes the link a step's counter number opens", () => {
+    expect(hashForStep(0)).toBe("#step=1");
+    expect(hashForStep(11)).toBe("#step=12");
+    for (const n of [0, 5, 49]) expect(stepFromHash(hashForStep(n), 50)).toBe(n);
   });
 
   it("maps the keyboard shortcuts", () => {

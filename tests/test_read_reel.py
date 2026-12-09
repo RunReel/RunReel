@@ -759,3 +759,84 @@ def test_read_reel_refuses_what_it_cant_read(tmp_path: Path, reel: Path) -> None
     assert done.returncode == 1 and "isn't a RunReel reel" in done.stderr
     assert run(str(reel), "--steps", "5-2").returncode == 2
     assert run(str(reel), "--steps", "999").returncode == 2
+
+
+V1 = Path(__file__).parent / "fixtures" / "v1"
+V2 = Path(__file__).parent / "fixtures" / "v2"
+
+
+def v2_sample_reel(folder: Path) -> Path:
+    trace = json.loads((V2 / "sample-trace.json").read_text(encoding="utf-8"))
+    return write_reel(trace, folder / "sample.reel.html", player="")
+
+
+def test_read_reel_reads_format_2(tmp_path: Path) -> None:
+    """Names come from the tables, and how says which calls resume and which returns yield or
+    unwind, so none of it is guessed from the source."""
+    reel = v2_sample_reel(tmp_path)
+    overview = run(str(reel))
+    assert overview.returncode == 0, overview.stderr
+    assert "records the call demo('s3cret') in sample.py" in overview.stdout
+    assert "27 steps · result 7" in overview.stdout
+    assert "recorded with --lines" not in overview.stdout  # format 2 says, rather than guessed
+    changed = changes(run(str(reel), "--steps", "1-5000").stdout)
+    assert changed[0] == "call front(a=[3, -1], log=[]), api_token=•••• (in demo)"
+    assert [changed[n] for n in (10, 11, 12, 18, 19, 21)] == [
+        "yields 0",
+        "resumes ticks, first=0 (in demo)",
+        "raises KeyError: 'late'",
+        "yields 1",
+        "resumes ticks, second=1 (in demo)",
+        "returns None",  # the generator's real return, at the end of its loop
+    ]
+    assert changed[22] == "call check(token=''), rest=[] (in demo)"
+    assert changed[25:27] == ["raises ValueError: empty", "leaves because of the exception"]
+
+
+def test_read_reel_doesnt_tell_an_exception_that_ends_a_loop(tmp_path: Path) -> None:
+    """Format 2 marks the StopIteration that ends a loop or an await as internal (fl 1): the
+    code never sees it, so it isn't told as raised."""
+    trace = json.loads((V2 / "sample-trace.json").read_text(encoding="utf-8"))
+    trace["exceptions"]["fl"][0] |= 1  # as if the KeyError were such an exception
+    reel = write_reel(trace, tmp_path / "internal.reel.html", player="")
+    changed = changes(run(str(reel), "--steps", "1-5000").stdout)
+    assert changed[12] == "" and not any("KeyError" in note for note in changed)
+
+
+def test_read_reel_takes_resumes_and_parameters_from_format_2s_tables(tmp_path: Path) -> None:
+    """A generator first seen as it resumes, as one started before recording is, is told as
+    resumed, not called; and a call's parameters are the ones fns lists."""
+    trace = json.loads((V2 / "sample-trace.json").read_text(encoding="utf-8"))
+    trace["steps"] = [
+        {"ev": "call", "line": 22, "key": True, "how": "resume", "stack": [4],
+         "frames": {"4": {"f": 3, "set": {"n": 2, "i": 0}}}},
+        {"ev": "return", "line": 22, "how": "yield", "ret": 0},
+    ]  # fmt: skip
+    reel = write_reel(trace, tmp_path / "resumed.reel.html", player="")
+    told = changes(run(str(reel), "--steps").stdout)
+    assert told[:2] == ["resumes ticks, n=2, i=0", "yields 0"]
+    trace = json.loads((V2 / "sample-trace.json").read_text(encoding="utf-8"))
+    trace["fns"][1][3] = ["a"]  # front(a, log), as if log weren't a parameter
+    reel = write_reel(trace, tmp_path / "params.reel.html", player="")
+    assert changes(run(str(reel), "--steps").stdout)[0].startswith("call front(a=[3, -1]),")
+
+
+def test_read_reel_refuses_a_format_it_doesnt_read(tmp_path: Path) -> None:
+    reel = v2_sample_reel(tmp_path)
+    page = reel.read_text(encoding="utf-8")
+    reel.write_text(page.replace('{"schema":2,', '{"schema":3,', 1), encoding="utf-8")
+    done = run(str(reel))
+    assert done.returncode == 1
+    assert "uses trace format 3, but this script reads formats 1 and 2: update" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "golden", sorted((V1 / "golden" / "py312").glob("*.json")), ids=lambda path: path.stem
+)
+def test_read_reel_tells_the_frozen_format_1_reels_as_before(tmp_path: Path, golden: Path) -> None:
+    """Reading format 2 changes nothing for format 1: its output is pinned in v1/read_reel."""
+    trace = json.loads(golden.read_text(encoding="utf-8"))
+    reel = write_reel(trace, tmp_path / f"{golden.stem}.reel.html", player="")
+    text = run(str(reel)).stdout + run(str(reel), "--steps", "1-5000").stdout
+    text = text.replace(reel.resolve().as_uri(), "REEL").replace(str(reel), "REEL")
+    assert text == (V1 / "read_reel" / f"{golden.stem}.txt").read_text(encoding="utf-8")

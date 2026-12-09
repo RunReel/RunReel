@@ -30,6 +30,13 @@ def test_the_trace_survives_the_round_trip() -> None:
     assert embedded_trace(render_reel(trace, player=STUB)) == json.loads(json.dumps(trace))
 
 
+def test_a_format_2_reel_is_titled_by_its_entry_file_and_call() -> None:
+    trace = json.loads((ROOT / "tests/fixtures/v2/sample-trace.json").read_text(encoding="utf-8"))
+    assert "<title>sample.py · demo(&#x27;s3cret&#x27;) · RunReel</title>" in render_reel(
+        trace, player=STUB
+    )
+
+
 def test_nothing_loads_from_the_network() -> None:
     page = render_reel(example(), player=STUB)
     assert not re.search(r"<(script|link|img|iframe)[^>]+(src|href)=", page)

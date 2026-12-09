@@ -7,8 +7,8 @@
     python3 read_reel.py REEL --printed      everything the program printed
 
 Steps are numbered the way the reel's counter shows them, from 1, and #step=N at the end of
-the reel's address opens step N. The script needs Python 3.8 or later and nothing else, so it
-runs without RunReel installed.
+the reel's address opens step N. It reads reels in trace formats 1 and 2. The script needs
+Python 3.8 or later and nothing else, so it runs without RunReel installed.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:  # annotations are never evaluated, so Python 3.8 needn't know this one
     Span = tuple[str, set[str], dict[str, Any]]  # a comprehension a step is in, or ""
 
-FORMAT = 1  # the trace format this script reads
+FORMATS = (1, 2)  # the trace formats this script reads
 LISTED = 300  # steps listed when no range is given, as many as a reel is advised to have
 ITEMS = 50  # items of a collection shown
 WIDTH = 60  # characters shown of one value
@@ -141,13 +141,15 @@ def load(path: str) -> dict[str, Any]:
     del text
     if not isinstance(trace, dict) or type(trace.get("schema")) is not int:
         sys.exit(f"read_reel.py: the trace in {path} is damaged")
-    if trace["schema"] != FORMAT:
+    if trace["schema"] not in FORMATS:
         sys.exit(
-            f"read_reel.py: {path} uses trace format {trace['schema']}, but this script"
-            f" reads format {FORMAT}"
+            f"read_reel.py: {path} uses trace format {trace['schema']}, but this script reads"
+            " formats 1 and 2: update the RunReel skill"
         )
-    if not _well_formed(trace):
+    if not (_well_formed_v2(trace) if trace["schema"] == 2 else _well_formed(trace)):
         sys.exit(f"read_reel.py: the trace in {path} is damaged")
+    if trace["schema"] == 2:
+        trace = _as_format_1(trace)
     if not plays:
         print(
             f"read_reel.py: {path} is cut short after its trace, so it won't play in a"
@@ -174,14 +176,112 @@ def _well_formed(trace: Any) -> bool:
     )
 
 
+def _well_formed_v2(trace: Any) -> bool:
+    run, files, steps = trace.get("run"), trace.get("files"), trace.get("steps")
+    exceptions, stdout = trace.get("exceptions"), trace.get("stdout", [])
+    fns, classes, objs = trace.get("fns"), trace.get("classes"), trace.get("objs")
+    return (
+        isinstance(run, dict)
+        and isinstance(run.get("entry"), str)
+        and isinstance(files, list)
+        and type(run.get("file")) is int
+        and 0 <= run["file"] < len(files)
+        and all(isinstance(f, dict) and isinstance(f.get("path"), str) for f in files)
+        and all(isinstance(f.get("text"), str) or isinstance(f.get("parts"), list) for f in files)
+        and isinstance(fns, list)
+        and all(isinstance(fn, list) and len(fn) == 5 and isinstance(fn[1], str) for fn in fns)
+        and all(isinstance(fn[3], list) and type(fn[4]) is int for fn in fns)
+        and isinstance(classes, list)
+        and all(isinstance(cls, list) and 2 <= len(cls) <= 3 for cls in classes)
+        and all(all(isinstance(part, str) for part in cls) for cls in classes)
+        and isinstance(objs, list)
+        and all(type(c) is int for c in objs)
+        and isinstance(exceptions, dict)
+        and all(isinstance(exceptions.get(column), list) for column in ("cls", "text", "fl"))
+        and isinstance(steps, list)
+        and all(isinstance(s, dict) and isinstance(s.get("line"), int) for s in steps)
+        and all(isinstance(s.get("ev"), str) for s in steps)
+        and (not steps or bool(steps[0].get("key")))
+        and isinstance(stdout, list)
+        and all(isinstance(p, list) and len(p) == 3 and isinstance(p[1], str) for p in stdout)
+    )
+
+
+class Names:
+    """What a format 2 trace's tables say about its steps, which format 1 steps say
+    themselves: each function's name, parameters and kind, each object's class, and each
+    exception's text."""
+
+    def __init__(self, trace: dict[str, Any]) -> None:
+        fns = trace["fns"]
+        self.fns = [_last(fn[1]) for fn in fns]
+        self.params = [{name.lstrip("*") for name in fn[3]} for fn in fns]
+        self.flags = [fn[4] for fn in fns]
+        self.classes = [cls[2] if len(cls) > 2 else _last(cls[1]) for cls in trace["classes"]]
+        self.objs = trace["objs"]
+        found = trace["exceptions"]
+        self.exceptions = [  # by index, not zip(): this runs on Python 3.8
+            self._exception(found["cls"][x], found["text"][x], found["fl"][x])
+            for x in range(min(len(found["cls"]), len(found["text"]), len(found["fl"])))
+        ]
+        self.internal = {x for x, flags in enumerate(found["fl"]) if flags & 1}
+
+    def _exception(self, cls: int, text: str, flags: int) -> str:
+        """An exception as format 1 gives it: "Type: message", or Type(args) when its text
+        was built from its arguments."""
+        name = self.classes[cls] if 0 <= cls < len(self.classes) else "exception"
+        if flags & 8:
+            return text
+        return f"{name}: {text}" if text else name
+
+    def kind(self, f: int) -> str:
+        """The kind of function f, as Source.kind() gives it."""
+        flags = self.flags[f] if 0 <= f < len(self.flags) else 0
+        return (
+            "generator"
+            if flags & 1
+            else "coroutine"
+            if flags & 2
+            else ("async generator" if flags & 4 else "")
+        )
+
+
+def _last(qualname: str) -> str:
+    """A function's or class's own name, the last part of its qualified name."""
+    return qualname.rpartition(".")[2]
+
+
+def _as_format_1(trace: dict[str, Any]) -> dict[str, Any]:
+    """A format 2 trace in the shape the rest of this script reads, format 1's: its entry
+    file as the source, its error and printed text as format 1 gives them, and, under
+    "names", the names its steps leave to its tables, for decode()."""
+    run, files = trace["run"], trace["files"]
+    entry = files[run["file"]]
+    if "text" in entry:
+        text = entry["text"]
+    else:  # only the functions that ran were kept: blank lines between them
+        lines: list[str] = []
+        for first, part in entry["parts"]:
+            for i, line in enumerate(part.split("\n")):
+                lines.extend([""] * (first + i - len(lines)))
+                lines[first - 1 + i] = line
+        text = "\n".join(lines)
+    trace["source"] = {"file": entry["path"], "text": text, "entry": run["entry"]}
+    if isinstance(trace.get("error"), dict):
+        trace["error"] = str(trace["error"].get("text", ""))
+    trace["stdout"] = [[max(at, 0), text] for at, text, _ in trace.get("stdout", [])]
+    trace["names"] = Names(trace)
+    return trace
+
+
 def decode(
-    steps: list[dict[str, Any]],
+    steps: list[dict[str, Any]], names: Names | None = None
 ) -> Iterator[tuple[dict[str, Any], dict[str, Any], dict[int, Any], list[Any] | None]]:
     """Each step with the program's state after it, the way the player rebuilds it, and what
     the step changed as it was before: the old version of each object it changed or dropped,
     by id. A keyframe holds the whole state, so for one, the whole state before is given:
     every object, and the stack of calls. The state is updated in place, so read it before
-    asking for the next step."""
+    asking for the next step. A format 2 trace's steps take their names from names."""
     state: dict[str, Any] = {"stack": [], "heap": {}}
     for step in steps:
         old: dict[int, Any] = {}
@@ -190,13 +290,16 @@ def decode(
             old, old_stack = state["heap"], state["stack"]
             state = {"stack": [], "heap": {}}
         state["ev"], state["line"] = step["ev"], step["line"]
-        state.pop("ret", None)
-        state.pop("exc", None)
-        if "stack" in step:
+        for name in ("ret", "exc", "how", "x"):
+            state.pop(name, None)
+        fids = step.get("stack")
+        if fids is None and "st" in step:  # format 2: keep the first few calls, push the rest
+            keep, push = step["st"][0], step["st"][1:]
+            fids = [frame["fid"] for frame in state["stack"][:keep]] + push
+        if fids is not None:
             by_fid = {frame["fid"]: frame for frame in state["stack"]}
             state["stack"] = [
-                by_fid.get(fid) or {"fid": fid, "fn": "", "line": 0, "locals": {}}
-                for fid in step["stack"]
+                by_fid.get(fid) or {"fid": fid, "fn": "", "line": 0, "locals": {}} for fid in fids
             ]
         if state["stack"]:
             state["stack"][-1]["line"] = step["line"]
@@ -205,6 +308,9 @@ def decode(
             frame = by_fid[int(fid)]
             if "fn" in patch:
                 frame["fn"] = patch["fn"]
+            if "f" in patch:
+                f = frame["f"] = patch["f"]
+                frame["fn"] = names.fns[f] if names and 0 <= f < len(names.fns) else "?"
             if "line" in patch:
                 frame["line"] = patch["line"]
             frame["locals"].update(patch.get("set", {}))
@@ -216,7 +322,7 @@ def decode(
             if "t" in entry:  # a whole object, new or sent again
                 if oid in heap:
                     old[oid] = heap[oid]
-                heap[oid] = _copy(entry)
+                heap[oid] = _named(_copy(entry), oid, names)
             else:  # changes to one
                 old[oid] = _copy(heap[oid])
                 _patch(heap[oid], entry)
@@ -226,14 +332,33 @@ def decode(
             state["ret"] = step["ret"]
         if "exc" in step:
             state["exc"] = step["exc"]
+        if "x" in step:  # format 2: the exception's row, and its text from there
+            x = state["x"] = step["x"]
+            state["exc"] = names.exceptions[x] if names and 0 <= x < len(names.exceptions) else "?"
+        if "how" in step:
+            state["how"] = step["how"]
         yield step, state, old, old_stack
 
 
-def states(steps: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+def _named(obj: dict[str, Any], oid: int, names: Names | None) -> dict[str, Any]:
+    """A format 2 object with its class's name filled in, as format 1 sends it."""
+    if "cls" not in obj:
+        c = (
+            obj["c"]
+            if "c" in obj
+            else names.objs[oid - 1]
+            if names and 0 < oid <= len(names.objs)
+            else -1
+        )
+        obj["cls"] = names.classes[c] if names and 0 <= c < len(names.classes) else "?"
+    return obj
+
+
+def states(steps: list[dict[str, Any]], names: Names | None = None) -> Iterator[dict[str, Any]]:
     """The program's state after each step: the stack of calls with their variables, and the
     objects they refer to. The same dict is updated each time, so read it before asking for
     the next."""
-    for _, state, _, _ in decode(steps):
+    for _, state, _, _ in decode(steps, names):
         yield state
 
 
@@ -311,6 +436,9 @@ def show(value: Any, heap: Mapping[int, Any], depth: int = 0, opened: tuple[int,
             return str(value["bigint"])
         if "float" in value:
             return str(value["float"])
+        if "masked" in value:  # format 2: a secret, left out of the reel
+            return "••••"
+        return "?"  # a tag from a newer format
     return repr(value)
 
 
@@ -637,7 +765,7 @@ def overview(trace: dict[str, Any], path: str) -> None:
     heap: dict[int, Any] = {}
     first: dict[int, str] = {}  # call id -> the event of its first recorded step
     last = ("", 0)
-    for state in states(steps):
+    for state in states(steps, trace.get("names")):
         counts[state["line"]] += 1
         heap = state["heap"]
         if state["stack"]:
@@ -683,7 +811,9 @@ def overview(trace: dict[str, Any], path: str) -> None:
 def lines_only(trace: dict[str, Any], first: dict[int, str], last: tuple[str, int]) -> bool:
     """Whether the reel was recorded with --lines, as far as its steps show: a call whose first
     recorded step isn't its start, or a run that ended normally but not with a return from
-    the bottom of the stack."""
+    the bottom of the stack. A format 2 trace says so itself."""
+    if trace.get("schema") == 2:
+        return bool(trace["run"].get("lines"))
     if any(event != "call" for event in first.values()):
         return True
     ended = not (trace.get("truncated") or trace.get("stopped") or "error" in trace)
@@ -743,7 +873,7 @@ def list_steps(trace: dict[str, Any], first: int, last: int) -> None:
         )
     print(f"{'step':>5} {'line':>4}  {'code':<34}  changes")
     heap: Mapping[int, Any] = {}
-    for at, (step, state, old, old_stack) in enumerate(decode(steps)):
+    for at, (step, state, old, old_stack) in enumerate(decode(steps, trace.get("names"))):
         if at + 1 > last:
             break
         listed = at + 1 >= first
@@ -783,6 +913,7 @@ class Narrator:
     def __init__(self, trace: dict[str, Any]) -> None:
         self.lines = source_lines(trace)
         self.source = Source(trace["source"]["text"])
+        self.names: Names | None = trace.get("names")  # format 2's: see Names
         self.error = trace.get("error")
         self.finished = "result" in trace
         self.last_run: dict[int, int] = {}  # call id -> the last step it runs at
@@ -792,7 +923,7 @@ class Narrator:
         self.stacks: list[tuple[int, ...]] = []  # each step's call ids, bottom first
         first: dict[int, str] = {}
         fids: tuple[int, ...] = ()
-        for at, (step, state, _, _) in enumerate(decode(trace["steps"])):
+        for at, (step, state, _, _) in enumerate(decode(trace["steps"], self.names)):
             if "stack" in step or step.get("key"):
                 fids = tuple(frame["fid"] for frame in state["stack"])
             frame = state["stack"][-1] if state["stack"] else None
@@ -809,6 +940,10 @@ class Narrator:
                     self.kinds[frame["fid"]] = self.source.kind(*start)
                     if self.source.is_class(*start):
                         self.classes.add(frame["fid"])  # seen at its start, as with --lines
+                    if self.names is not None and "f" in frame:  # format 2 knows for sure
+                        self.kinds[frame["fid"]] = self.names.kind(frame["f"])
+                        if self.names.flags[frame["f"]] & 8:
+                            self.classes.add(frame["fid"])
             self.events.append((state["ev"], fid, state.get("exc")))
             self.stacks.append(fids)
         ended = (self.events[-1][0], len(self.stacks[-1])) if self.events else ("", 0)
@@ -861,6 +996,8 @@ class Narrator:
         return self.lines[n - 1] if 0 < n <= len(self.lines) else ""
 
     def _ends(self, state: dict[str, Any]) -> bool:
+        if self.names is not None:  # format 2 marks the exceptions that end a loop
+            return state.get("x") in self.names.internal
         exc, line = str(state.get("exc", "")), state["line"]
         # "StopIteration: 5", or "StopIteration([1, 2])" for a value RunReel won't print with str()
         stops = re.match(r"Stop(?:Async)?Iteration(?::|\(|$)", exc)
@@ -905,7 +1042,9 @@ class Narrator:
         notes: list[str] = []
         unseen = event == "call" and fid not in self.seen
         resumed = event == "call" and not unseen
-        if unseen and fn not in COMPREHENSIONS and self.source.starts(line, fn) is False:
+        if self.names is not None:  # format 2 marks a resumption, so nothing is guessed
+            resumed = event == "call" and state.get("how") == "resume"
+        elif unseen and fn not in COMPREHENSIONS and self.source.starts(line, fn) is False:
             # A call that doesn't start where fn begins: a generator that ran before the
             # recording began, carrying on.
             resumed = bool(self.source.yields_on(line, self._line(line)))
@@ -927,6 +1066,8 @@ class Narrator:
             notes += self._changes(step, state, frame, old, old_stack, False, span)
         elif event == "call":
             names = set() if fn in COMPREHENSIONS else self.source.parameters(line, fn)
+            if self.names is not None and "f" in frame:
+                names = self.names.params[frame["f"]]
             given = [(k, v) for k, v in frame["locals"].items() if names is None or k in names]
             notes.append(f"call {fn}({', '.join(f'{k}={short(show(v, heap))}' for k, v in given)})")
             notes += self._changes(step, state, frame, old, old_stack, False, span)
@@ -944,6 +1085,19 @@ class Narrator:
         """How a call ends at a return step: returning, yielding, waiting, being closed or
         leaving because of an exception, which the trace also records as a return, of None."""
         fid, ret, heap = frame["fid"], state.get("ret"), state["heap"]
+        how = state.get("how")
+        if self.names is not None and how == "unwind":  # format 2 says why a call ends
+            if re.match(r"GeneratorExit(?::|\(|$)", str(state.get("exc", ""))):
+                return "is closed"
+            return "leaves because of the exception"
+        if self.names is not None and how != "yield":
+            if fid in self.classes:
+                return "finishes the class body"
+            if frame["fn"] == "<module>":
+                return "the script ends"
+            return f"returns {short(show(ret, heap))}"
+        if self.names is not None:
+            return self._yielded(at, state, fid)
         if ret is None:
             unwinds = self._unwinds(at, state)
             raised = str(self.raised.get(fid, ""))
@@ -959,6 +1113,11 @@ class Narrator:
             return "the script ends"
         if not self._yields(at, state, fid):
             return f"returns {short(show(ret, heap))}"
+        return self._yielded(at, state, fid)
+
+    def _yielded(self, at: int, state: dict[str, Any], fid: int) -> str:
+        """How a call that stops to carry on later is told: waiting at an await, or yielding."""
+        ret, heap = state.get("ret"), state["heap"]
         kind, line = self.kinds.get(fid, ""), state["line"]
         if kind == "coroutine" or self.source.waits_on(line, self._line(line)):
             return "waits"  # an await handing control to the event loop

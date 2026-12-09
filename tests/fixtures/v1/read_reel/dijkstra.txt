@@ -1,0 +1,99 @@
+REEL records the call dijkstra(G, 0) in dijkstra.py.
+Open it at REEL, adding #step=N at the end to open
+step N.
+60 steps · result {0: 0, 1: 3, 2: 1, 3: 4}
+
+> marks the lines that ran, and the number after it is how many steps each had.
+  line steps
+     1        import heapq
+     2
+     3
+>    4     1  def dijkstra(graph, source):
+>    5     5      dist = {node: float("inf") for node in graph}
+>    6     1      dist[source] = 0
+>    7     1      heap = [(0, source)]
+>    8     7      while heap:
+>    9     6          d, node = heapq.heappop(heap)
+>   10     6          if d > dist[node]:
+>   11     2              continue
+>   12     9          for neighbour, weight in graph[node]:
+>   13     5              nd = d + weight
+>   14     5              if nd < dist[neighbour]:
+>   15     5                  dist[neighbour] = nd
+>   16     5                  heapq.heappush(heap, (nd, neighbour))
+>   17     2      return dist
+    18
+    19
+    20        G = {0: [(1, 4), (2, 1)], 1: [(3, 1)], 2: [(1, 2), (3, 5)], 3: []}
+    21
+    22        if __name__ == "__main__":
+    23            print(dijkstra(G, 0))
+
+Lines with no code of their own, such as else:, finally:, comments and blank lines, never show as run, so judge a branch by the lines inside it.
+Only the code the call ran was recorded, and with --lines only those lines; the file's top-level code never shows.
+step is the number on the reel's counter, and #step=N opens step N. Each step shows
+the line about to run, with what changed since the step before. Printed text is
+the exception: it shows on the last step recorded before it was printed (or the
+first step, if none was yet), usually the step of the line that prints it.
+ step line  code                                changes
+    1    4  def dijkstra(graph, source):        call dijkstra(graph={0: [(1, 4), (2, 1)], 1: [(3, 1)], 2: [(1, 2), (3, 5)], 3: …, source=0)
+    2    5  dist = {node: float("inf") for no…
+    3    5  dist = {node: float("inf") for no…  node=0 (in the comprehension)
+    4    5  dist = {node: float("inf") for no…  node=1 (in the comprehension)
+    5    5  dist = {node: float("inf") for no…  node=2 (in the comprehension)
+    6    5  dist = {node: float("inf") for no…  node=3 (in the comprehension)
+    7    6  dist[source] = 0                    dist={0: inf, 1: inf, 2: inf, 3: inf}
+    8    7  heap = [(0, source)]                dist[0]=0
+    9    8  while heap:                         heap=[(0, 0)]
+   10    9  d, node = heapq.heappop(heap)
+   11   10  if d > dist[node]:                  node=0, d=0, del heap[0]
+   12   12  for neighbour, weight in graph[no…
+   13   13  nd = d + weight                     neighbour=1, weight=4
+   14   14  if nd < dist[neighbour]:            nd=4
+   15   15  dist[neighbour] = nd
+   16   16  heapq.heappush(heap, (nd, neighbo…  dist[1]=4
+   17   12  for neighbour, weight in graph[no…  heap.append((4, 1))
+   18   13  nd = d + weight                     neighbour=2, weight=1
+   19   14  if nd < dist[neighbour]:            nd=1
+   20   15  dist[neighbour] = nd
+   21   16  heapq.heappush(heap, (nd, neighbo…  dist[2]=1
+   22   12  for neighbour, weight in graph[no…  heap.insert(0, (1, 2))
+   23    8  while heap:
+   24    9  d, node = heapq.heappop(heap)
+   25   10  if d > dist[node]:                  node=2, d=1, del heap[0]
+   26   12  for neighbour, weight in graph[no…
+   27   13  nd = d + weight                     neighbour=1, weight=2
+   28   14  if nd < dist[neighbour]:            nd=3
+   29   15  dist[neighbour] = nd
+   30   16  heapq.heappush(heap, (nd, neighbo…  dist[1]=3
+   31   12  for neighbour, weight in graph[no…  heap.insert(0, (3, 1))
+   32   13  nd = d + weight                     neighbour=3, weight=5
+   33   14  if nd < dist[neighbour]:            nd=6
+   34   15  dist[neighbour] = nd
+   35   16  heapq.heappush(heap, (nd, neighbo…  dist[3]=6
+   36   12  for neighbour, weight in graph[no…  heap.append((6, 3))
+   37    8  while heap:
+   38    9  d, node = heapq.heappop(heap)
+   39   10  if d > dist[node]:                  node=1, d=3, del heap[0]
+   40   12  for neighbour, weight in graph[no…
+   41   13  nd = d + weight                     weight=1
+   42   14  if nd < dist[neighbour]:            nd=4
+   43   15  dist[neighbour] = nd
+   44   16  heapq.heappush(heap, (nd, neighbo…  dist[3]=4
+   45   12  for neighbour, weight in graph[no…  heap.append((4, 3))
+   46    8  while heap:
+   47    9  d, node = heapq.heappop(heap)
+   48   10  if d > dist[node]:                  d=4, heap[0:3] = [(4, 3), (6, 3)]
+   49   11  continue
+   50    8  while heap:
+   51    9  d, node = heapq.heappop(heap)
+   52   10  if d > dist[node]:                  node=3, del heap[0]
+   53   12  for neighbour, weight in graph[no…
+   54    8  while heap:
+   55    9  d, node = heapq.heappop(heap)
+   56   10  if d > dist[node]:                  d=6, del heap[0]
+   57   11  continue
+   58    8  while heap:
+   59   17  return dist
+   60   17  return dist                         returns {0: 0, 1: 3, 2: 1, 3: 4}
+The reel ends here: 60 steps · result {0: 0, 1: 3, 2: 1, 3: 4}

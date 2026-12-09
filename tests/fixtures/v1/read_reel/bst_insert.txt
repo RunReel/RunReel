@@ -1,0 +1,137 @@
+REEL records the call build([5, 3, 8, 1, 4]) in bst_insert.py.
+Open it at REEL, adding #step=N at the end to open
+step N.
+88 steps · result Node(key=5, left=Node(key=3, left=Node(key=1, left=None, right=None), right=Node(key=4, left=None, right=None)), right=Node(key=8, left=None, right=None))
+
+> marks the lines that ran, and the number after it is how many steps each had.
+  line steps
+     1        class Node:
+>    2     5      def __init__(self, key):
+>    3     5          self.key = key
+>    4     5          self.left = None
+>    5    10          self.right = None
+     6
+     7
+>    8     5  def insert(root, key):
+>    9     5      if root is None:
+>   10     2          return Node(key)
+>   11     4      node = root
+>   12     6      while True:
+>   13     6          if key < node.key:
+>   14     4              if node.left is None:
+>   15     2                  node.left = Node(key)
+>   16     4                  return root
+>   17     2              node = node.left
+    18                else:
+>   19     2              if node.right is None:
+>   20     2                  node.right = Node(key)
+>   21     4                  return root
+    22                    node = node.right
+    23
+    24
+>   25     1  def build(keys):
+>   26     1      root = None
+>   27     6      for key in keys:
+>   28     5          root = insert(root, key)
+>   29     2      return root
+    30
+    31
+    32        if __name__ == "__main__":
+    33            print(build([5, 3, 8, 1, 4]).key)
+
+Lines with no code of their own, such as else:, finally:, comments and blank lines, never show as run, so judge a branch by the lines inside it.
+Only the code the call ran was recorded, and with --lines only those lines; the file's top-level code never shows.
+step is the number on the reel's counter, and #step=N opens step N. Each step shows
+the line about to run, with what changed since the step before. Printed text is
+the exception: it shows on the last step recorded before it was printed (or the
+first step, if none was yet), usually the step of the line that prints it.
+ step line  code                                changes
+    1   25  def build(keys):                    call build(keys=[5, 3, 8, 1, 4])
+    2   26  root = None
+    3   27  for key in keys:                    root=None
+    4   28  root = insert(root, key)            key=5
+    5    8  def insert(root, key):              call insert(root=None, key=5)
+    6    9  if root is None:
+    7   10  return Node(key)
+    8    2  def __init__(self, key):            call __init__(self=Node(), key=5)
+    9    3  self.key = key
+   10    4  self.left = None                    self.key=5
+   11    5  self.right = None                   self.left=None
+   12    5  self.right = None                   self.right=None, returns None
+   13   10  return Node(key)                    back in insert, returns Node(key=5, left=None, right=None)
+   14   27  for key in keys:                    back in build, root=Node(key=5, left=None, right=None)
+   15   28  root = insert(root, key)            key=3
+   16    8  def insert(root, key):              call insert(root=Node(key=5, left=None, right=None), key=3)
+   17    9  if root is None:
+   18   11  node = root
+   19   12  while True:                         node=Node(key=5, left=None, right=None)
+   20   13  if key < node.key:
+   21   14  if node.left is None:
+   22   15  node.left = Node(key)
+   23    2  def __init__(self, key):            call __init__(self=Node(), key=3)
+   24    3  self.key = key
+   25    4  self.left = None                    self.key=3
+   26    5  self.right = None                   self.left=None
+   27    5  self.right = None                   self.right=None, returns None
+   28   16  return root                         back in insert, root.left=Node(key=3, left=None, right=None)
+   29   16  return root                         returns Node(key=5, left=Node(key=3, left=None, right=None), right=…
+   30   27  for key in keys:                    back in build
+   31   28  root = insert(root, key)            key=8
+   32    8  def insert(root, key):              call insert(root=Node(key=5, left=Node(key=3, left=None, right=None), right=…, key=8)
+   33    9  if root is None:
+   34   11  node = root
+   35   12  while True:                         node=Node(key=5, left=Node(key=3, left=None, right=None), right=…
+   36   13  if key < node.key:
+   37   19  if node.right is None:
+   38   20  node.right = Node(key)
+   39    2  def __init__(self, key):            call __init__(self=Node(), key=8)
+   40    3  self.key = key
+   41    4  self.left = None                    self.key=8
+   42    5  self.right = None                   self.left=None
+   43    5  self.right = None                   self.right=None, returns None
+   44   21  return root                         back in insert, root.right=Node(key=8, left=None, right=None)
+   45   21  return root                         returns Node(key=5, left=Node(key=3, left=None, right=None), right=…
+   46   27  for key in keys:                    back in build
+   47   28  root = insert(root, key)            key=1
+   48    8  def insert(root, key):              call insert(root=Node(key=5, left=Node(key=3, left=None, right=None), right=…, key=1)
+   49    9  if root is None:
+   50   11  node = root
+   51   12  while True:                         node=Node(key=5, left=Node(key=3, left=None, right=None), right=…
+   52   13  if key < node.key:
+   53   14  if node.left is None:
+   54   17  node = node.left
+   55   12  while True:                         node=Node(key=3, left=None, right=None)
+   56   13  if key < node.key:
+   57   14  if node.left is None:
+   58   15  node.left = Node(key)
+   59    2  def __init__(self, key):            call __init__(self=Node(), key=1)
+   60    3  self.key = key
+   61    4  self.left = None                    self.key=1
+   62    5  self.right = None                   self.left=None
+   63    5  self.right = None                   self.right=None, returns None
+   64   16  return root                         back in insert, node.left=Node(key=1, left=None, right=None)
+   65   16  return root                         returns Node(key=5, left=Node(key=3, left=Node(key=1, left=None, ri…
+   66   27  for key in keys:                    back in build
+   67   28  root = insert(root, key)            key=4
+   68    8  def insert(root, key):              call insert(root=Node(key=5, left=Node(key=3, left=Node(key=1, left=None, ri…, key=4)
+   69    9  if root is None:
+   70   11  node = root
+   71   12  while True:                         node=Node(key=5, left=Node(key=3, left=Node(key=1, left=None, ri…
+   72   13  if key < node.key:
+   73   14  if node.left is None:
+   74   17  node = node.left
+   75   12  while True:                         node=Node(key=3, left=Node(key=1, left=None, right=None), right=…
+   76   13  if key < node.key:
+   77   19  if node.right is None:
+   78   20  node.right = Node(key)
+   79    2  def __init__(self, key):            call __init__(self=Node(), key=4)
+   80    3  self.key = key
+   81    4  self.left = None                    self.key=4
+   82    5  self.right = None                   self.left=None
+   83    5  self.right = None                   self.right=None, returns None
+   84   21  return root                         back in insert, node.right=Node(key=4, left=None, right=None)
+   85   21  return root                         returns Node(key=5, left=Node(key=3, left=Node(key=1, left=None, ri…
+   86   27  for key in keys:                    back in build
+   87   29  return root
+   88   29  return root                         returns Node(key=5, left=Node(key=3, left=Node(key=1, left=None, ri…
+The reel ends here: 88 steps · result Node(key=5, left=Node(key=3, left=Node(key=1, left=None, right=None), right=Node(key=4, left=None, right=None)), right=Node(key=8, left=None, right=None))

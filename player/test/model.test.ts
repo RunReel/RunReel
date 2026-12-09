@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import type { Step } from "../src/core/trace";
-import { actionForKey, endNote, firstSteps, hashForStep, moveMs, printedBy, SPEEDS, stepFromHash, stepMs, type TraceFile } from "../src/ui/model";
+import { stateAt, type Step } from "../src/core/trace";
+import { formatValue } from "../src/view/format";
+import {
+  actionForKey,
+  endNote,
+  errorText,
+  exceptionText,
+  firstSteps,
+  hashForStep,
+  moveMs,
+  namesFor,
+  printedBy,
+  sourceOf,
+  SPEEDS,
+  stepFromHash,
+  stepMs,
+  type TraceV1,
+  type TraceV2,
+} from "../src/ui/model";
+import v2Sample from "../../tests/fixtures/v2/sample-trace.json";
 
 describe("player model", () => {
   it("finds the first step that runs each line", () => {
@@ -18,7 +36,7 @@ describe("player model", () => {
   });
 
   it("says how a run that ended early was stopped", () => {
-    const trace = (extra: Partial<TraceFile>): TraceFile => ({
+    const trace = (extra: Partial<TraceV1>): TraceV1 => ({
       schema: 1, language: "python", source: { file: "a.py", text: "", entry: "" }, steps: [], ...extra,
     });
     expect(endNote(trace({}))).toBe("");
@@ -28,6 +46,30 @@ describe("player model", () => {
     expect(endNote(trace({ truncated: true, stopped: "timeout" }))).toBe(
       "The run went on past the step limit, so only the first steps were recorded, and it was stopped at the time limit.",
     );
+  });
+
+  it("reads a format 2 trace's file, exceptions and error from its tables", () => {
+    const v2 = v2Sample as unknown as TraceV2;
+    const names = namesFor(v2);
+    expect(sourceOf(v2)).toEqual({ file: "sample.py", text: v2.files[0]!.text, entry: "demo('s3cret')" });
+    expect(exceptionText(v2, stateAt(v2.steps, 12, names))).toBe("KeyError: 'late'");
+    expect(exceptionText(v2, stateAt(v2.steps, 25, names))).toBe("ValueError: empty");
+    const fromArgs: TraceV2 = { ...v2, exceptions: { ...v2.exceptions, text: ["Oops('x', 3)", "empty"], fl: [8, 0] } };
+    expect(exceptionText(fromArgs, stateAt(v2.steps, 12, names))).toBe("Oops('x', 3)"); // its own __str__ never ran
+    expect(errorText(v2)).toBe("");
+    expect(errorText({ ...v2, error: { text: "ValueError: empty", x: 1 } })).toBe("ValueError: empty");
+    const v1: TraceV1 = { schema: 1, language: "python", source: { file: "a.py", text: "x = 1", entry: "" }, steps: [], error: "boom" };
+    expect([sourceOf(v1), namesFor(v1), errorText(v1)]).toEqual([v1.source, undefined, "boom"]);
+  });
+
+  it("shows a masked secret as dots, and a tag from a newer format as ?", () => {
+    expect([formatValue({ masked: 1 }, {}), formatValue({ newer: 1 } as never, {})]).toEqual(["••••", "?"]);
+  });
+
+  it("shows only the spans that ran of a file kept in parts, on their own lines", () => {
+    const v2 = v2Sample as unknown as TraceV2;
+    const parted: TraceV2 = { ...v2, files: [{ path: "lib.py", parts: [[2, "def f():\n    return 1"], [5, "def g():"]] }] };
+    expect(sourceOf(parted).text.split("\n")).toEqual(["", "def f():", "    return 1", "", "def g():"]);
   });
 
   it("slows the moves down with the playback, so 0.1× is slow motion", () => {

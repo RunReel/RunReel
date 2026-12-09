@@ -5,7 +5,7 @@ import { composeScene } from "../render/compose";
 import { ARROW_DEFS, esc, itemInner, round, type Item, type Scene } from "../render/scene";
 import { formatValue } from "../view/format";
 import { inferViews } from "../view/infer";
-import { actionForKey, endNote, firstSteps, hashForStep, moveMs, printedBy, SPEEDS, STOPS, stepFromHash, stepMs, type TraceFile } from "./model";
+import { actionForKey, endNote, errorText, exceptionText, firstSteps, FORMATS, hashForStep, moveMs, namesFor, printedBy, sourceOf, SPEEDS, STOPS, stepFromHash, stepMs, type TraceFile } from "./model";
 import { STYLES } from "./styles";
 
 export interface MountOptions {
@@ -26,13 +26,20 @@ export function mount(root: HTMLElement, trace: TraceFile, options: MountOptions
     style.textContent = STYLES;
     doc.head.append(style);
   }
+  if (!(FORMATS as readonly number[]).includes(trace.schema)) {
+    const schema = (trace as { schema?: unknown }).schema;
+    root.innerHTML = `<p class="rr-empty">This player reads trace formats ${FORMATS.join(" and ")}, but this reel's trace is format ${esc(String(schema))}.</p>`;
+    return { show: () => undefined, step: 0 };
+  }
   const count = trace.steps.length;
-  const lines = trace.source.text.split("\n");
+  const source = sourceOf(trace);
+  const names = namesFor(trace);
+  const lines = source.text.split("\n");
   root.innerHTML = `
     <div class="rr-app">
       <header class="rr-head">
-        <h1>${esc(trace.source.file)}</h1>
-        <span class="rr-entry">${esc(trace.source.entry)}</span>
+        <h1>${esc(source.file)}</h1>
+        <span class="rr-entry">${esc(source.entry)}</span>
         ${trace.truncated ? '<span class="rr-mark" title="The run went on past the step limit">truncated</span>' : ""}
         ${trace.stopped ? `<span class="rr-mark" title="The run was stopped ${STOPS[trace.stopped].how}">${STOPS[trace.stopped].badge}</span>` : ""}
         ${options.mark === false ? "" : '<a class="rr-brand" href="https://github.com/RunReel/RunReel" target="_blank" rel="noopener">made with <b>RunReel</b></a>'}
@@ -70,8 +77,8 @@ export function mount(root: HTMLElement, trace: TraceFile, options: MountOptions
   const show = (n: number) => {
     if (count === 0) return;
     current = Math.min(Math.max(n, 0), count - 1);
-    const state = stateAt(trace.steps, current);
-    const prev = current > 0 ? stateAt(trace.steps, current - 1) : undefined;
+    const state = stateAt(trace.steps, current, names);
+    const prev = current > 0 ? stateAt(trace.steps, current - 1, names) : undefined;
     for (const el of lineEls) {
       const line = Number(el.dataset.line);
       el.classList.toggle("rr-now", line === state.line);
@@ -164,9 +171,15 @@ function variablesHtml(state: State, prev: State | undefined, trace: TraceFile, 
     return `<div class="rr-frame"><h2>${esc(frame.fn)}()</h2><dl>${rows.join("") || "<dd>no variables yet</dd>"}</dl></div>`;
   });
   const events: string[] = [];
-  if (state.ev === "return") events.push(`<p class="rr-event">↩ returns ${esc(formatValue(state.ret, state.heap, 1))}</p>`);
-  if (state.ev === "exception") events.push(`<p class="rr-event rr-error">⚠ ${esc(state.exc ?? "exception")}</p>`);
-  if (last && trace.error) events.push(`<p class="rr-event rr-error">The run ended with ${esc(trace.error)}</p>`);
+  if (state.ev === "return" && state.how === "unwind") {
+    events.push(`<p class="rr-event rr-error">↩ leaves because of ${esc(exceptionText(trace, state))}</p>`);
+  } else if (state.ev === "return") {
+    const verb = state.how === "yield" ? "yields" : "returns";
+    events.push(`<p class="rr-event">↩ ${verb} ${esc(formatValue(state.ret, state.heap, 1))}</p>`);
+  }
+  if (state.ev === "exception") events.push(`<p class="rr-event rr-error">⚠ ${esc(exceptionText(trace, state))}</p>`);
+  const error = errorText(trace);
+  if (last && error) events.push(`<p class="rr-event rr-error">The run ended with ${esc(error)}</p>`);
   const note = endNote(trace);
   if (last && note) events.push(`<p class="rr-event">${esc(note)}</p>`);
   const printed = printedBy(trace.stdout, n);

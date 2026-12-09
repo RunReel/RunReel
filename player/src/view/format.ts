@@ -21,8 +21,9 @@ function format(value: unknown, heap: Record<string, HeapObject>, depth: number)
   if ("nan" in tagged) return "nan";
   if ("bigint" in tagged) return String(tagged.bigint);
   if ("float" in tagged) return String(tagged.float);
+  if ("masked" in tagged) return "••••"; // format 2: a secret, left out of the reel
   if ("ref" in tagged) return formatObject(heap[String(tagged.ref)], heap, depth);
-  return "?";
+  return "?"; // a tag from a newer format
 }
 
 function formatObject(obj: HeapObject | undefined, heap: Record<string, HeapObject>, depth: number): string {

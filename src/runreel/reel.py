@@ -8,7 +8,7 @@ import re
 from importlib import resources
 from pathlib import Path
 
-from runreel.trace import Trace, dumps
+from runreel.trace import Trace, TraceV2, dumps
 
 PLAYER = "_player/player.js"  # copied into the package by `make build`
 
@@ -21,16 +21,14 @@ def player_js() -> str:
         raise FileNotFoundError("the player isn't built yet; run `make build`") from None
 
 
-def render_reel(trace: Trace, *, player: str | None = None, mark: bool = True) -> str:
+def render_reel(trace: Trace | TraceV2, *, player: str | None = None, mark: bool = True) -> str:
     """The reel's HTML. Nothing in it loads from the network."""
     data = dumps(trace).replace("<", "\\u003c")  # so the trace can never close its <script> tag
     script = re.sub(
         r"</(script)", r"<\\/\1", player if player is not None else player_js(), flags=re.I
     )
-    source = trace["source"]
-    title = html.escape(
-        f"{source['file']} · {source['entry']}" if source["entry"] else source["file"]
-    )
+    file, entry = _named(trace)
+    title = html.escape(f"{file} · {entry}" if entry else file)
     options = json.dumps({"mark": mark})
     return (
         "<!doctype html>\n"
@@ -48,9 +46,17 @@ def render_reel(trace: Trace, *, player: str | None = None, mark: bool = True) -
 
 
 def write_reel(
-    trace: Trace, path: str | Path, *, player: str | None = None, mark: bool = True
+    trace: Trace | TraceV2, path: str | Path, *, player: str | None = None, mark: bool = True
 ) -> Path:
     """Write the reel to path and return it."""
     out = Path(path)
     out.write_text(render_reel(trace, player=player, mark=mark), encoding="utf-8")
     return out
+
+
+def _named(trace: Trace | TraceV2) -> tuple[str, str]:
+    """The file and the call a reel's title names. Format 2 gives its entry file in files."""
+    if trace["schema"] == 2:
+        run = trace["run"]
+        return trace["files"][run["file"]]["path"], run["entry"]
+    return trace["source"]["file"], trace["source"]["entry"]

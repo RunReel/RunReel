@@ -1,0 +1,133 @@
+REEL records the call reverse(build([1, 2, 3, 4, 5])) in reverse_list.py.
+Open it at REEL, adding #step=N at the end to open
+step N.
+81 steps · result Node(value=5, next=Node(value=4, next=Node(value=3, next=Node(…))))
+
+> marks the lines that ran, and the number after it is how many steps each had.
+  line steps
+     1        class Node:
+>    2     5      def __init__(self, value, next=None):
+>    3     5          self.value = value
+>    4    10          self.next = next
+     5
+     6
+>    7     1  def build(values):
+     8            """A linked list holding values in order, built front to back."""
+>    9     1      head = tail = None
+>   10     6      for value in values:
+>   11     5          node = Node(value)
+>   12     5          if tail is None:
+>   13     1              head = node
+    14                else:
+>   15     4              tail.next = node
+>   16     5          tail = node
+>   17     2      return head
+    18
+    19
+>   20     1  def reverse(head):
+    21            """Reverse a linked list in place, turning its next pointers round one at a time."""
+>   22     1      prev = None
+>   23     1      cur = head
+>   24     6      while cur is not None:
+>   25     5          nxt = cur.next
+>   26     5          cur.next = prev
+>   27     5          prev = cur
+>   28     5          cur = nxt
+>   29     2      return prev
+    30
+    31
+    32        if __name__ == "__main__":
+    33            node = reverse(build([1, 2, 3, 4, 5]))
+    34            while node is not None:
+    35                print(node.value)
+    36                node = node.next
+
+Lines with no code of their own, such as else:, finally:, comments and blank lines, never show as run, so judge a branch by the lines inside it.
+Only the code the call ran was recorded, and with --lines only those lines; the file's top-level code never shows.
+step is the number on the reel's counter, and #step=N opens step N. Each step shows
+the line about to run, with what changed since the step before. Printed text is
+the exception: it shows on the last step recorded before it was printed (or the
+first step, if none was yet), usually the step of the line that prints it.
+ step line  code                                changes
+    1    7  def build(values):                  call build(values=[1, 2, 3, 4, 5])
+    2    9  head = tail = None
+    3   10  for value in values:                head=None, tail=None
+    4   11  node = Node(value)                  value=1
+    5    2  def __init__(self, value, next=No…  call __init__(self=Node(), value=1, next=None)
+    6    3  self.value = value
+    7    4  self.next = next                    self.value=1
+    8    4  self.next = next                    self.next=None, returns None
+    9   12  if tail is None:                    back in build, node=Node(value=1, next=None)
+   10   13  head = node
+   11   16  tail = node                         head=Node(value=1, next=None)
+   12   10  for value in values:                tail=Node(value=1, next=None)
+   13   11  node = Node(value)                  value=2
+   14    2  def __init__(self, value, next=No…  call __init__(self=Node(), value=2, next=None)
+   15    3  self.value = value
+   16    4  self.next = next                    self.value=2
+   17    4  self.next = next                    self.next=None, returns None
+   18   12  if tail is None:                    back in build, node=Node(value=2, next=None)
+   19   15  tail.next = node
+   20   16  tail = node                         tail.next=Node(value=2, next=None)
+   21   10  for value in values:                tail=Node(value=2, next=None)
+   22   11  node = Node(value)                  value=3
+   23    2  def __init__(self, value, next=No…  call __init__(self=Node(), value=3, next=None)
+   24    3  self.value = value
+   25    4  self.next = next                    self.value=3
+   26    4  self.next = next                    self.next=None, returns None
+   27   12  if tail is None:                    back in build, node=Node(value=3, next=None)
+   28   15  tail.next = node
+   29   16  tail = node                         tail.next=Node(value=3, next=None)
+   30   10  for value in values:                tail=Node(value=3, next=None)
+   31   11  node = Node(value)                  value=4
+   32    2  def __init__(self, value, next=No…  call __init__(self=Node(), value=4, next=None)
+   33    3  self.value = value
+   34    4  self.next = next                    self.value=4
+   35    4  self.next = next                    self.next=None, returns None
+   36   12  if tail is None:                    back in build, node=Node(value=4, next=None)
+   37   15  tail.next = node
+   38   16  tail = node                         tail.next=Node(value=4, next=None)
+   39   10  for value in values:                tail=Node(value=4, next=None)
+   40   11  node = Node(value)                  value=5
+   41    2  def __init__(self, value, next=No…  call __init__(self=Node(), value=5, next=None)
+   42    3  self.value = value
+   43    4  self.next = next                    self.value=5
+   44    4  self.next = next                    self.next=None, returns None
+   45   12  if tail is None:                    back in build, node=Node(value=5, next=None)
+   46   15  tail.next = node
+   47   16  tail = node                         tail.next=Node(value=5, next=None)
+   48   10  for value in values:                tail=Node(value=5, next=None)
+   49   17  return head
+   50   17  return head                         returns Node(value=1, next=Node(value=2, next=Node(value=3, next=No…
+   51   20  def reverse(head):                  call reverse(head=Node(value=1, next=Node(value=2, next=Node(value=3, next=No…)
+   52   22  prev = None
+   53   23  cur = head                          prev=None
+   54   24  while cur is not None:              cur=Node(value=1, next=Node(value=2, next=Node(value=3, next=No…
+   55   25  nxt = cur.next
+   56   26  cur.next = prev                     nxt=Node(value=2, next=Node(value=3, next=Node(value=4, next=No…
+   57   27  prev = cur                          cur.next=None
+   58   28  cur = nxt                           prev=Node(value=1, next=None)
+   59   24  while cur is not None:              cur=Node(value=2, next=Node(value=3, next=Node(value=4, next=No…
+   60   25  nxt = cur.next
+   61   26  cur.next = prev                     nxt=Node(value=3, next=Node(value=4, next=Node(value=5, next=No…
+   62   27  prev = cur                          cur.next=Node(value=1, next=None)
+   63   28  cur = nxt                           prev=Node(value=2, next=Node(value=1, next=None))
+   64   24  while cur is not None:              cur=Node(value=3, next=Node(value=4, next=Node(value=5, next=No…
+   65   25  nxt = cur.next
+   66   26  cur.next = prev                     nxt=Node(value=4, next=Node(value=5, next=None))
+   67   27  prev = cur                          cur.next=Node(value=2, next=Node(value=1, next=None))
+   68   28  cur = nxt                           prev=Node(value=3, next=Node(value=2, next=Node(value=1, next=No…
+   69   24  while cur is not None:              cur=Node(value=4, next=Node(value=5, next=None))
+   70   25  nxt = cur.next
+   71   26  cur.next = prev                     nxt=Node(value=5, next=None)
+   72   27  prev = cur                          cur.next=Node(value=3, next=Node(value=2, next=Node(value=1, next=No…
+   73   28  cur = nxt                           prev=Node(value=4, next=Node(value=3, next=Node(value=2, next=No…
+   74   24  while cur is not None:              cur=Node(value=5, next=None)
+   75   25  nxt = cur.next
+   76   26  cur.next = prev                     nxt=None
+   77   27  prev = cur                          cur.next=Node(value=4, next=Node(value=3, next=Node(value=2, next=No…
+   78   28  cur = nxt                           prev=Node(value=5, next=Node(value=4, next=Node(value=3, next=No…
+   79   24  while cur is not None:              cur=None
+   80   29  return prev
+   81   29  return prev                         returns Node(value=5, next=Node(value=4, next=Node(value=3, next=No…
+The reel ends here: 81 steps · result Node(value=5, next=Node(value=4, next=Node(value=3, next=Node(…))))

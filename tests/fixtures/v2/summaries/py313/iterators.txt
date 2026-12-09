@@ -1,0 +1,42 @@
+calls:
+   0 main: fresh, returned
+   1   Countdown.__init__: fresh, returned
+   2   Countdown.__iter__: fresh, returned
+   3   Countdown.__iter__: fresh, returned
+   4   Countdown.__next__: fresh, returned
+   5   Countdown.__next__: fresh, returned
+   6   Countdown.__next__: fresh, returned
+   7   Countdown.__next__: fresh, raised
+   8   squares: fresh, yielded
+   9   squares: resumes row 8, yielded
+  10   squares: resumes row 8, yielded
+  11   squares: resumes row 8, yielded
+  12   squares: resumes row 8, returned
+  13   Countdown.__init__: fresh, returned
+  14   Countdown.__iter__: fresh, returned
+  15   squares: fresh, yielded
+  16   Countdown.__next__: fresh, returned
+  17   squares: resumes row 15, yielded
+  18   Countdown.__next__: fresh, returned
+  19   squares: resumes row 15, yielded
+  20   Countdown.__next__: fresh, returned
+  21   squares: resumes row 15, returned
+  22   Countdown.__init__: fresh, returned
+  23   Countdown.__next__: fresh, returned
+  24   Countdown.__next__: fresh, returned
+  25   Countdown.__next__: fresh, raised
+  26   relay: fresh, yielded
+  27     inner: fresh, yielded
+  28   relay: resumes row 26, yielded
+  29     inner: resumes row 27, yielded
+  30   squares: fresh, yielded
+  31   squares: resumes row 30, raised
+  32   held: fresh, yielded
+  33   held: resumes row 32, raised
+exceptions:
+   0 StopIteration at row 7 line 14: stopped in row 0
+   1 StopIteration at row 25 line 14: stopped in row 0
+   2 KeyError at row 29 line 26: stopped in row 29 (thrown in)
+   3 GeneratorExit at row 31 line 21: stopped in row 0 (thrown in, stopped outside)
+   4 GeneratorExit at row 33 line 39: stopped in row 0 (thrown in, stopped outside)
+how: - - - - - - - - - - - - - - unwind - yield resume yield resume yield resume yield resume - - - - - - yield - - resume yield - - resume yield - - resume - - - - - - - - unwind - - yield yield resume yield - yield resume unwind - yield resume unwind -

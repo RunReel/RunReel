@@ -157,7 +157,7 @@ class FnFlag(IntFlag):
     LAMBDA = 32
     COMPREHENSION = 64  # or a generator expression
     FOCUSED = 128  # its lines are recorded
-    QUALNAME_DERIVED = 256  # on Python 3.10, where the qualname had to be worked out
+    QUALNAME_DERIVED = 256  # on Python 3.10, a qualname that couldn't be worked out: co_name
 
 
 class ExceptionFlag(IntFlag):

@@ -1,0 +1,15 @@
+calls:
+   0 main: fresh, returned
+   1   gather_all: fresh, yielded
+   2   work: fresh, yielded
+   3   work: fresh, yielded
+   4   work: resumes row 2, yielded
+   5   work: resumes row 3, returned
+   6   work: resumes row 2, returned
+   7   gather_all: resumes row 1, returned
+exceptions:
+   0 StopIteration at row 4 line 7: stopped in row 4 (internal)
+   1 StopIteration at row 5 line 7: stopped in row 5 (internal)
+   2 StopIteration at row 6 line 7: stopped in row 6 (internal)
+   3 StopIteration at row 7 line 13: stopped in row 7 (internal, text from args)
+how: - - yield - yield - yield resume yield resume - resume - resume - -

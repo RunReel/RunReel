@@ -145,8 +145,8 @@ class CallTable:
                 problems.append(f"row {row} has {len(self.a[row])} arguments, not {params[fn]}")
         if outcome not in (0, 1, 2, 3):
             problems.append(f"row {row} has outcome {outcome}")
-        elif outcome == 2 and not (
-            type(result) is int and (exceptions is None or 0 <= result < exceptions)
+        elif outcome == 2 and not (  # -1: the exceptions table was full
+            type(result) is int and result >= -1 and (exceptions is None or result < exceptions)
         ):
             problems.append(f"row {row} left because of an exception, but r is {result!r}")
         elif outcome == 3 and result is not None:

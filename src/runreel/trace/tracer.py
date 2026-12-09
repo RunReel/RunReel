@@ -13,30 +13,94 @@ import contextlib
 import inspect
 import io
 import os
+import platform
 import sys
 import tempfile
 import threading
 import types
 from collections.abc import Callable, Collection, Iterator, Sequence
 from pathlib import Path
-from types import FrameType
-from typing import TYPE_CHECKING, Any, cast
+from types import CodeType, FrameType
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
-from runreel.trace.codec import encode
+from runreel.trace.codec import Encoder, encode
 from runreel.trace.deadline import Deadline, TimeUp
 from runreel.trace.events import Backend, open_source
-from runreel.trace.model import Event, Frame, State, Trace, Value
-from runreel.trace.serialize import Serializer, described, printed
+from runreel.trace.model import (
+    Calls,
+    Error,
+    Event,
+    ExceptionFlag,
+    Exceptions,
+    Frame,
+    How,
+    Run,
+    State,
+    Trace,
+    TraceV2,
+    Value,
+)
+from runreel.trace.opcodes import Instructions
+from runreel.trace.serialize import Serializer, described, exception_text, printed
+from runreel.trace.tables import Fns, tries
 
 if TYPE_CHECKING:
     from _typeshed import ReadableBuffer
 
 MAX_STEPS = 5000
+MAX_CALLS = 50_000  # format 2: calls recorded, at most
+MAX_EXCEPTIONS = 10_000  # format 2: rows in exceptions; the rest are counted
+MAX_ERROR = 2000  # format 2: characters kept of the error's text
 TIMEOUT = 60.0  # seconds
 MAX_OUTPUT = 1_000_000  # characters of printed text kept
 _RESUMABLE = inspect.CO_GENERATOR | inspect.CO_COROUTINE | inspect.CO_ASYNC_GENERATOR
 _HIDDEN_AT_TOP_LEVEL = (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type)
 _EXIT_CODE: Any = SystemExit.__dict__["code"]  # read as stored, without the program's code
+
+
+@overload
+def record(
+    path: str | Path,
+    call: str | None = None,
+    *,
+    lines: Collection[int] | None = None,
+    max_steps: int = MAX_STEPS,
+    args: Sequence[str] = (),
+    stdin: str = "",
+    backend: Backend = "auto",
+    timeout: float | None = TIMEOUT,
+    schema: Literal[1] = 1,
+) -> Trace: ...
+
+
+@overload
+def record(
+    path: str | Path,
+    call: str | None = None,
+    *,
+    lines: Collection[int] | None = None,
+    max_steps: int = MAX_STEPS,
+    args: Sequence[str] = (),
+    stdin: str = "",
+    backend: Backend = "auto",
+    timeout: float | None = TIMEOUT,
+    schema: Literal[2],
+) -> TraceV2: ...
+
+
+@overload
+def record(
+    path: str | Path,
+    call: str | None = None,
+    *,
+    lines: Collection[int] | None = None,
+    max_steps: int = MAX_STEPS,
+    args: Sequence[str] = (),
+    stdin: str = "",
+    backend: Backend = "auto",
+    timeout: float | None = TIMEOUT,
+    schema: int,
+) -> Trace | TraceV2: ...
 
 
 def record(
@@ -49,7 +113,8 @@ def record(
     stdin: str = "",
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
-) -> Trace:
+    schema: int = 1,
+) -> Trace | TraceV2:
     """Run the file and record it.
 
     With call, the file is loaded as a module (its __main__ block doesn't run) and only the
@@ -74,25 +139,29 @@ def record(
 
     backend picks the event source; "auto" uses sys.monitoring when it can. Both record the
     same steps, so this only matters for testing and for working around a problem.
+
+    schema is the trace format to write: 1, or 2 (SPEC.md §5b), which adds a row for every
+    call and every exception that reaches the file's code.
     """
+    if schema not in (1, 2):
+        raise ValueError(f"RunReel writes trace formats 1 and 2, not {schema!r}")
     file = Path(path).resolve()
     text = file.read_text(encoding="utf-8-sig")  # drops a byte order mark, as Python itself does
     code = compile(text, str(file), "exec")
     name = "__main__" if call is None else "__runreel__"
     module = types.ModuleType(name)
     module.__file__ = str(file)
-    recorder = _Recorder(str(file), lines, max_steps)
+    recorder = (
+        _Recorder(str(file), lines, max_steps)
+        if schema == 1
+        else _RecorderV2(str(file), lines, max_steps, code)
+    )
     source = open_source(recorder, backend)
     recorder.stop = source.stop
     deadline = Deadline(timeout, source.stop)
     recorder.check = deadline.check
     output = _Output(recorder)
-    trace: Trace = {
-        "schema": 1,
-        "language": "python",
-        "source": {"file": file.name, "text": text, "entry": call or ""},
-        "steps": [],
-    }
+    ending: dict[str, Any] = {}  # the run's result or error
     # A stop from the deadline ends the with block early, and its exit swallows the stop.
     with (
         _put_back(module, [str(path), *args], file.parent),
@@ -126,12 +195,23 @@ def record(
         if issubclass(type(failure), SystemExit):
             exit_code = _exit_code(_EXIT_CODE.__get__(failure))
             if exit_code is not None:
-                trace["error"] = f"SystemExit: {exit_code}"
+                ending["error"] = recorder.error(f"SystemExit: {exit_code}", cast(Any, failure))
         elif failure is not None:
-            trace["error"] = described(failure)
+            ending["error"] = recorder.error(described(failure), failure)
         elif finished:
-            trace["result"] = recorder.result(returned)
-    trace["steps"] = encode(recorder.states)
+            ending["result"] = recorder.result(returned)
+    if isinstance(recorder, _RecorderV2):
+        return recorder.trace(file, text, call, ending, output, deadline.stopped)
+    trace: Trace = {
+        "schema": 1,
+        "language": "python",
+        "source": {"file": file.name, "text": text, "entry": call or ""},
+        "steps": encode(recorder.states),
+    }
+    if "error" in ending:
+        trace["error"] = ending["error"]
+    elif "result" in ending:
+        trace["result"] = ending["result"]
     output.finish()
     if output.chunks:
         trace["stdout"] = output.chunks
@@ -233,9 +313,21 @@ class _Recorder:
             return printed(value)
         return result
 
-    def step(self, frame: FrameType, event: str, line: int, value: object = None) -> None:
+    def error(self, text: str, failure: BaseException) -> Any:
+        """The trace's error, given its text and what the program raised: format 1 keeps the
+        text."""
+        return text
+
+    def written_at(self) -> tuple[int, int | None]:
+        """Where printed text goes in stdout: the step it follows (format 1 puts text printed
+        before the first step with it), and for format 2 the call that printed it."""
+        return max(len(self.states) - 1, 0), None
+
+    def step(
+        self, frame: FrameType, event: str, line: int, value: object = None, how: str | None = None
+    ) -> None:
         """Record the state as the event in frame happens at line. value is the returned
-        value or the exception."""
+        value or the exception. Format 1 has no use for how."""
         self.check()  # a stop that arrived while RunReel was busy lands here
         self._ran.add(id(frame))
         if self.lines is not None and line not in self.lines:
@@ -251,7 +343,10 @@ class _Recorder:
             if f.f_code.co_filename == self.file:
                 stack.append(f)
             f = f.f_back
-        frames = [self._frame(f, line if f is frame else f.f_lineno) for f in reversed(stack)]
+        frames = [
+            self._frame(f, line if f is frame else f.f_lineno, self._fid(f))
+            for f in reversed(stack)
+        ]
         state: State = {"ev": cast(Event, event), "line": line, "stack": frames, "heap": {}}
         if event == "return":
             state["ret"] = self.serializer.value(value)
@@ -269,11 +364,11 @@ class _Recorder:
             self._frames.pop(fid, None)
             self._kept.pop(fid, None)
 
-    def _frame(self, f: FrameType, line: int) -> Frame:
-        """f as a trace frame. One that hasn't run since it was last sent is sent again as it
-        was, so a deep stack costs little per step: only a frame that runs can change its own
-        variables, except a closure's, through its cells, and module level's, through global."""
-        fid = self._fid(f)
+    def _frame(self, f: FrameType, line: int, fid: int, fn: int | None = None) -> Frame:
+        """f as a trace frame, with its id, and for format 2 its function's row in fns. One
+        that hasn't run since it was last sent is sent again as it was, so a deep stack costs
+        little per step: only a frame that runs can change its own variables, except a
+        closure's, through its cells, and module level's, through global."""
         code = f.f_code
         kept = self._kept.get(fid)
         if (
@@ -287,9 +382,11 @@ class _Recorder:
                 self.serializer.value(x)  # so this step's heap still has them
             return sent
         shown, objects = self._locals(f)
-        sent = {"fid": fid, "fn": code.co_name, "line": line, "locals": shown}
-        self._kept[fid] = (sent, objects)
-        return sent
+        made: Frame = {"fid": fid, "fn": code.co_name, "line": line, "locals": shown}
+        if fn is not None:
+            made["f"] = fn
+        self._kept[fid] = (made, objects)
+        return made
 
     def _next_to_run(self, frame: FrameType, event: str) -> FrameType | None:
         """The frame that runs on after this event: the same one, or after a return the nearest
@@ -321,6 +418,533 @@ class _Recorder:
             if isinstance(sent, dict) and "ref" in sent:
                 objects.append(value)
         return shown, objects
+
+
+_CALL_COLUMNS = ("f", "d", "fr", "ln", "s", "n", "a", "o", "r")
+_EXCEPTION_COLUMNS = ("cls", "text", "c", "ln", "fate", "by", "ctx", "fl")
+_CONTEXT: Any = BaseException.__dict__["__context__"]  # read as stored, without the program's code
+_ENDS_LOOPS = (StopIteration, StopAsyncIteration)
+_HOPS = 64  # library frames looked through for a call's parent before the whole chain is walked
+_SWEEP = 1000  # suspended frames held between sweeps for the ones whose generator is gone
+_NO_RETURN = object()
+_Flight = tuple[BaseException, int]  # an exception in flight, and its row in exceptions
+
+
+class _Entry:
+    """A call on format 2's shadow stack (SPEC.md §5b.11): its row in calls, its frame, frame
+    id and row in fns, and what the frame's next events are read against."""
+
+    __slots__ = (
+        "arriving",
+        "fid",
+        "fn",
+        "frame",
+        "pending",
+        "raised_at",
+        "resumed_at",
+        "row",
+        "through",
+    )
+
+    def __init__(
+        self, row: int, frame: FrameType, fid: int, fn: int, resumed_at: int | None
+    ) -> None:
+        self.row, self.frame, self.fid, self.fn = row, frame, fid, fn
+        self.pending: _Flight | None = None  # the exception in flight in this call
+        self.arriving: list[_Flight] = []  # passed on by a callee, and not yet seen here
+        self.raised_at: int | None = None  # f_lasti, if the frame's last event was an exception
+        self.resumed_at = resumed_at  # f_lasti as a generator was resumed, until its next event
+        self.through = False  # passing a throw() on through `yield from`, without running
+
+
+class _RecorderV2(_Recorder):
+    """Records trace format 2 (SPEC.md §5b). All the file's code is focused for now, so its
+    steps are format 1's, and beside them it fills the tables: a row in calls for each
+    activation of the file's code, a row in exceptions for each exception that reaches it, and
+    the functions and classes they name.
+
+    A shadow call stack stands in for format 1's walk up f_back. Each entry knows its call's
+    row and the exception in flight there, and the stack repairs itself when an event goes
+    missing, so a lost event can't give later calls the wrong parent.
+    """
+
+    def __init__(
+        self, file: str, lines: Collection[int] | None, max_steps: int, module: CodeType
+    ) -> None:
+        super().__init__(file, lines, max_steps)
+        self.serializer = Serializer(v2=True)
+        self.fns = Fns(module)
+        self.steps = Encoder(self.serializer.objs)
+        self.calls: dict[str, list[Any]] = {column: [] for column in _CALL_COLUMNS}
+        self.exceptions: dict[str, list[Any]] = {column: [] for column in _EXCEPTION_COLUMNS}
+        self.stack: list[_Entry] = []
+        self.limit: Literal["", "steps", "calls"] = ""  # the limit recording stopped at
+        self.over: dict[str, int] = {}  # exceptions past MAX_EXCEPTIONS
+        self.resynced = 0  # repairs to the stack after a missed event
+        self._instructions = Instructions()
+        # Generators and coroutines that yielded: id(frame) -> (frame, the row it began in).
+        self._suspended: dict[int, tuple[FrameType, int]] = {}
+        self._since_sweep = 0
+        self._alone: int | None = None  # sys.getrefcount of a frame only the recorder holds
+        # Exceptions in flight, by id(), held so that the id isn't reused while they are.
+        self._flights: dict[int, _Flight] = {}
+        self._escaped: _Flight | None = None  # the last to leave the outermost call
+
+    def step(
+        self, frame: FrameType, event: str, line: int, value: object = None, how: str | None = None
+    ) -> None:
+        """Record the event: a state for the steps, and the rows it begins or ends."""
+        self.check()  # a stop that arrived while RunReel was busy lands here
+        self._ran.add(id(frame))
+        shown = event != "line" or self.lines is None or line in self.lines
+        if shown and not self._room(event == "call"):
+            return
+        if event == "call":
+            self._call(frame, line)
+            return
+        entry = self._find(frame)
+        if entry is None:
+            return
+        arrived = None
+        if entry.arriving:
+            arrived = self._settle(entry, value if event == "exception" else None)
+        if event == "line":
+            entry.raised_at = entry.resumed_at = None
+            if shown:
+                self._add(self._state("line", line), entry)
+        elif event == "exception":
+            self._raise(entry, line, cast(BaseException, value), arrived)
+        else:
+            self._leave(entry, line, value, how)
+
+    def done(self, frame: FrameType) -> None:
+        """Nothing more to do: a call leaves format 2's stack as its return is recorded."""
+
+    def result(self, value: object) -> Value:
+        """The call's return value, as a label: it needn't be in the last step's heap."""
+        return self.serializer.label(value)
+
+    def error(self, text: str, failure: BaseException) -> Error:
+        """The trace's error: its text, and its row in exceptions if it reached the file's
+        code (-1 if it didn't)."""
+        x = -1
+        for flight in (self._escaped, self._flights.get(id(failure))):
+            if flight is not None and flight[0] is failure:
+                x = flight[1]
+        return {"text": text if len(text) <= MAX_ERROR else text[:MAX_ERROR] + "…", "x": x}
+
+    def written_at(self) -> tuple[int, int | None]:
+        """The last step before printed text (-1 for none), and the call printing it (-1 for
+        none)."""
+        return len(self.steps) - 1, self.stack[-1].row if self.stack else -1
+
+    def trace(
+        self,
+        file: Path,
+        text: str,
+        call: str | None,
+        ending: dict[str, Any],
+        output: _Output,
+        stopped: Literal["timeout", "interrupt"] | None,
+    ) -> TraceV2:
+        """The whole trace, once the run is over. ending holds its result or error."""
+        total = len(self.steps)
+        n = list(self.calls["n"])
+        begun = self.calls["s"]
+        for entry in self.stack:  # still running when recording ended
+            n[entry.row] = total - begun[entry.row]
+        deltas = [now - before for before, now in zip([0, *begun], begun, strict=False)]
+        calls = {**self.calls, "n": n, "s": deltas}
+        run: Run = {
+            "how": "script" if call is None else "call",
+            "entry": call or "",
+            "file": 0,
+            "focus": [file.name],
+        }
+        if self.lines is not None:
+            run["lines"] = [[0, first, last] for first, last in _ranges(self.lines)]
+        trace: TraceV2 = {
+            "schema": 2,
+            "language": "python",
+            "python": platform.python_version(),
+            "run": run,
+            "files": [{"path": file.name, "text": text, "tries": tries(text)}],
+            "fns": self.fns.rows,
+            "classes": self.serializer.classes,
+            "objs": self.serializer.objs,
+            "calls": cast(Calls, calls),
+            "exceptions": cast(Exceptions, self.exceptions),
+            "steps": self.steps.steps(),
+            "limits": {
+                "steps": self.max_steps,
+                "calls": MAX_CALLS,
+                "objects": self.serializer.max_objects,
+            },
+        }
+        if self.over:
+            trace["limits"]["over"] = self.over
+        if self.resynced:
+            trace["resynced"] = self.resynced
+        if "error" in ending:
+            trace["error"] = ending["error"]
+        elif "result" in ending:
+            trace["result"] = ending["result"]
+        output.finish()
+        if output.chunks:
+            trace["stdout"] = output.chunks
+        if self.limit:
+            trace["truncated"] = self.limit
+        if stopped:
+            trace["stopped"] = stopped
+        return trace
+
+    def _room(self, call: bool) -> bool:
+        """Whether there's room for another step (and with call, another call). If not,
+        recording stops."""
+        if len(self.steps) >= self.max_steps:
+            self.limit = "steps"
+        elif call and len(self.calls["f"]) >= MAX_CALLS:
+            self.limit = "calls"
+        else:
+            return True
+        self.truncated = True
+        self.stop()
+        return False
+
+    def _call(self, frame: FrameType, line: int) -> None:
+        """A call begins, or a generator or coroutine resumes. Its row is added after its
+        step's state is made, so ids are given in the same order as in format 1."""
+        stack = self.stack
+        if stack and stack[-1].through and stack[-1].frame is frame:
+            # A generator a throw() passed through runs itself now, in the same activation.
+            # An exception it passed on is still arriving: its next event says so.
+            entry = stack[-1]
+            entry.through, entry.resumed_at = False, frame.f_lasti
+            state = self._state("call", line)
+            state["how"] = "resume"
+            self._add(state, entry)
+            return
+        parent = self._parent(frame)
+        if parent is not None and parent.arriving and frame.f_back is parent.frame:
+            self._settle(parent)  # a call the parent makes itself is an event of its own
+        code = frame.f_code
+        resumable = bool(code.co_flags & _RESUMABLE)
+        row = len(self.calls["f"])
+        held = self._suspended.pop(id(frame), None)
+        if held is not None and held[0] is frame:
+            back, fid = row - held[1], held[1] + 1
+        elif resumable and self._instructions.started(frame):
+            back, fid = -1, row + 1  # began before recording, or on another thread
+        else:
+            back, fid = 0, row + 1
+        fn = self.fns.index(code, focused=True)
+        entry = _Entry(row, frame, fid, fn, frame.f_lasti if resumable else None)
+        self.stack.append(entry)
+        state = self._state("call", line)
+        if back:
+            state["how"] = "resume"
+        begun = len(self.steps)
+        self._add(state, entry)
+        line_there = parent.frame.f_lineno if parent is not None else 0
+        self._open(fn, back, line_there, begun, [] if back else self._arguments(frame, fn))
+
+    def _open(self, fn: int, back: int, line_there: int, begun: int, args: list[Value]) -> None:
+        """Add the row of the call on top of the stack, which stays open (o 3) until its end
+        is seen. line_there is the line its parent was at, and begun the steps so far."""
+        cells = (fn, len(self.stack) - 1, back, line_there, begun, 0, args, 3, None)
+        for column, cell in zip(_CALL_COLUMNS, cells, strict=True):
+            self.calls[column].append(cell)
+
+    def _arguments(self, frame: FrameType, fn: int) -> list[Value]:
+        """A label for each of the call's parameters, read from its frame as it begins."""
+        names: list[str] = self.fns.rows[fn][3]
+        if not names:
+            return []
+        variables = frame.f_locals
+        labels: list[Value] = []
+        for param in names:
+            name = param.lstrip("*")
+            value = variables.get(name)
+            if name.startswith("."):  # a comprehension's hidden iterator, which steps never show
+                labels.append({"cls": self.serializer.class_of(type(value))})
+            else:
+                labels.append(self.serializer.label(value))
+        return labels
+
+    def _parent(self, frame: FrameType) -> _Entry | None:
+        """The entry frame's call was made from, or None for a root. If the nearest frame of
+        the file up frame's f_back chain isn't the top entry's, events were missed: entries
+        whose frames aren't on the chain are dropped.
+
+        One frame of the file may stand between them without running: a generator in a
+        `yield from` (or a coroutine in an await) that a throw() passes through, on to the one
+        it delegates to. It stays suspended, and the call is the top entry's."""
+        stack = self.stack
+        if not stack:
+            return None
+        top = stack[-1]
+        f = frame.f_back
+        through: list[tuple[FrameType, int]] = []
+        for _ in range(_HOPS):
+            if f is None or f is top.frame:
+                break
+            if f.f_code.co_filename == self.file:
+                held = self._suspended.get(id(f))
+                if held is None or held[0] is not f:
+                    break
+                through.append(held)
+            f = f.f_back
+        if f is top.frame:
+            for held in reversed(through):
+                self._pass_through(*held)
+            return stack[-1]
+        chain: set[int] = set()
+        f = frame.f_back
+        while f is not None:
+            chain.add(id(f))
+            f = f.f_back
+        if id(top.frame) not in chain:
+            while stack and id(stack[-1].frame) not in chain:
+                self._lose(stack.pop())
+            self.resynced += 1
+        return stack[-1] if stack else None
+
+    def _pass_through(self, frame: FrameType, first: int) -> None:
+        """Put a suspended generator back on the stack, as a resumption without a step of its
+        own: a throw() into it is being passed on through its `yield from` (or await), which
+        links its frame in without running it."""
+        del self._suspended[id(frame)]
+        parent = self.stack[-1]
+        row = len(self.calls["f"])
+        fn = self.fns.index(frame.f_code, focused=True)
+        entry = _Entry(row, frame, first + 1, fn, None)
+        entry.through = True
+        self.stack.append(entry)
+        self._open(fn, row - first, parent.frame.f_lineno, len(self.steps), [])
+
+    def _find(self, frame: FrameType) -> _Entry | None:
+        """frame's entry, normally the top one. If it's lower down, events were missed, and
+        the entries above it are dropped; if it isn't on the stack, the event is ignored."""
+        stack = self.stack
+        if stack and stack[-1].frame is frame:
+            return stack[-1]
+        self.resynced += 1
+        for depth in range(len(stack) - 2, -1, -1):
+            if stack[depth].frame is frame:
+                while len(stack) > depth + 1:
+                    self._lose(stack.pop())
+                return stack[-1]
+        return None
+
+    def _lose(self, entry: _Entry) -> None:
+        """Drop an entry whose end was missed. Its row stays open (o 3), and whatever was in
+        flight there stays in flight."""
+        self.calls["n"][entry.row] = len(self.steps) - self.calls["s"][entry.row]
+        self._kept.pop(entry.fid, None)
+
+    def _settle(self, entry: _Entry, exception: object = None) -> _Flight | None:
+        """entry's frame has an event of its own, so each exception a callee passed on to it
+        has either arrived, if this is that exception's event, or been stopped on the way, by
+        code that isn't recorded or by the interpreter. Returns the one that arrived."""
+        arrived = None
+        for flight in entry.arriving:
+            if arrived is None and flight[0] is exception:
+                arrived = flight
+            else:
+                self._stop(flight, entry.row, ExceptionFlag.STOPPED_OUTSIDE)
+        entry.arriving = []
+        return arrived
+
+    def _raise(
+        self, entry: _Entry, line: int, exception: BaseException, arrived: _Flight | None
+    ) -> None:
+        """An exception event: one that's in flight here keeps its row, and any other gets a
+        new one. An exception that was pending here is stopped by it: it was caught, or
+        replaced by this one."""
+        pending = entry.pending
+        if arrived is not None:
+            flight = arrived
+        elif pending is not None and pending[0] is exception:
+            flight = pending
+        else:
+            flight = self._exception(entry, line, exception)
+        if pending is not None and pending is not flight:
+            self._stop(pending, entry.row)
+        entry.pending = flight
+        entry.raised_at, entry.resumed_at = entry.frame.f_lasti, None
+        state = self._state("exception", line)
+        state["x"] = flight[1]
+        self._add(state, entry)
+
+    def _exception(self, entry: _Entry, line: int, exception: BaseException) -> _Flight:
+        """A new row in exceptions, still in flight (fate 2), or -1 once the table is full."""
+        table = self.exceptions
+        if len(table["cls"]) >= MAX_EXCEPTIONS:
+            self.over["exceptions"] = self.over.get("exceptions", 0) + 1
+            return exception, -1
+        frame = entry.frame
+        text, from_args = exception_text(exception)
+        flags = ExceptionFlag.TEXT_FROM_ARGS if from_args else ExceptionFlag(0)
+        if issubclass(type(exception), _ENDS_LOOPS) and self._instructions.internal(frame):
+            flags |= ExceptionFlag.INTERNAL
+        if entry.resumed_at is not None and entry.resumed_at == frame.f_lasti:
+            flags |= ExceptionFlag.THROWN_IN  # by throw() or close(), as the frame resumed
+        if self._instructions.at_call(frame):
+            flags |= ExceptionFlag.AT_CALL
+        ctx = -1
+        context = _CONTEXT.__get__(exception)
+        if context is not None:
+            known = self._flights.get(id(context))
+            if known is not None and known[0] is context:
+                ctx = known[1]
+        flight = (exception, len(table["cls"]))
+        cells = (
+            self.serializer.class_of(type(exception)),
+            text,
+            entry.row,
+            line,
+            2,  # in flight, until its fate is seen
+            -1,
+            ctx,
+            int(flags),
+        )
+        for column, cell in zip(_EXCEPTION_COLUMNS, cells, strict=True):
+            table[column].append(cell)
+        self._flights[id(exception)] = flight
+        return flight
+
+    def _stop(self, flight: _Flight, row: int, flags: int = 0) -> None:
+        """The exception stopped in call row (fate 0): caught or replaced there, or with
+        STOPPED_OUTSIDE, stopped by code that isn't recorded or by the interpreter."""
+        exception, x = flight
+        if self._flights.get(id(exception)) is flight:
+            del self._flights[id(exception)]
+        if x >= 0:
+            table = self.exceptions
+            table["fate"][x], table["by"][x] = 0, row
+            table["fl"][x] |= flags
+
+    def _leave(self, entry: _Entry, line: int, value: object, how: str | None) -> None:
+        """The call returned, yielded or unwound. Unwinding passes its pending exception on to
+        the call below, whose next event says whether it arrived there; unwinding the
+        outermost call lets it out (fate 1)."""
+        frame = entry.frame
+        if how is None:  # sys.settrace doesn't say which
+            how = self._instructions.left(
+                frame,
+                bool(frame.f_code.co_flags & _RESUMABLE),
+                entry.raised_at == frame.f_lasti,
+                value,
+            )
+        pending = entry.pending
+        unwound = how == "unwind"
+        state = self._state("return", line, _NO_RETURN if unwound else value)
+        if how != "return":
+            state["how"] = cast(How, how)
+        x = pending[1] if pending is not None else -1
+        if unwound:
+            state["x"] = x
+        self.steps.add(state)
+        row, calls, stack = entry.row, self.calls, self.stack
+        calls["n"][row] = len(self.steps) - calls["s"][row]
+        stack.pop()
+        if unwound:
+            calls["o"][row], calls["r"][row] = 2, x
+            if pending is not None:
+                if stack:
+                    stack[-1].arriving.append(pending)
+                else:
+                    self._escape(pending)
+        else:
+            calls["o"][row] = 1 if how == "yield" else 0
+            calls["r"][row] = self.serializer.label(value)
+            if pending is not None:
+                self._stop(pending, row)
+        if how == "yield":
+            self._suspend(frame, entry.fid - 1)
+            while stack and stack[-1].through:  # each `yield from` it passed through yields it
+                passed = stack.pop()
+                calls["n"][passed.row] = len(self.steps) - calls["s"][passed.row]
+                calls["o"][passed.row], calls["r"][passed.row] = 1, calls["r"][row]
+                self._suspend(passed.frame, passed.fid - 1)
+        else:
+            self._kept.pop(entry.fid, None)
+        self._ran = {id(stack[-1].frame)} if stack else set()
+
+    def _escape(self, flight: _Flight) -> None:
+        """The exception left the outermost recorded call (fate 1)."""
+        exception, x = flight
+        if self._flights.get(id(exception)) is flight:
+            del self._flights[id(exception)]
+        if x >= 0:
+            self.exceptions["fate"][x] = 1
+        self._escaped = flight
+
+    def _suspend(self, frame: FrameType, first: int) -> None:
+        """Hold a frame that yielded, so that its next resumption is known as one."""
+        self._suspended[id(frame)] = (frame, first)
+        self._since_sweep += 1
+        if self._since_sweep >= _SWEEP:
+            self._since_sweep = 0
+            self._sweep()
+
+    def _sweep(self) -> None:
+        """Let go of suspended frames that only the recorder still holds: their generator is
+        gone, and one collected while suspended outside a try ends without any event."""
+        if not hasattr(sys, "getrefcount"):
+            return
+        if self._alone is None:
+            self._alone = _alone()
+        for key, count in _counts(self._suspended):
+            if count <= self._alone:
+                del self._suspended[key]
+
+    def _state(self, event: Event, line: int, ret: object = _NO_RETURN) -> State:
+        """The state for a step: each frame on the stack, the running one at line, any value
+        returned, and the heap they reach."""
+        stack = self.stack
+        top = len(stack) - 1
+        frames = [
+            self._frame(e.frame, line if depth == top else e.frame.f_lineno, e.fid, e.fn)
+            for depth, e in enumerate(stack)
+        ]
+        state: State = {"ev": event, "line": line, "stack": frames, "heap": {}}
+        if ret is not _NO_RETURN:
+            state["ret"] = self.serializer.value(ret)
+        state["heap"] = self.serializer.heap()
+        return state
+
+    def _add(self, state: State, entry: _Entry) -> None:
+        self.steps.add(state)
+        self._ran = {id(entry.frame)}
+
+
+def _counts(held: dict[int, tuple[FrameType, int]]) -> list[tuple[int, int]]:
+    """sys.getrefcount of each held frame, by key, always measured the same way."""
+    return [(key, sys.getrefcount(entry[0])) for key, entry in list(held.items())]
+
+
+def _alone() -> int:
+    """What _counts gives for a frame whose generator is gone."""
+
+    def probe() -> Iterator[FrameType]:
+        yield sys._getframe()
+
+    generator = probe()
+    held = {0: (next(generator), 0)}
+    del generator
+    return _counts(held)[0][1]
+
+
+def _ranges(lines: Collection[int]) -> list[tuple[int, int]]:
+    """Line numbers as runs of consecutive lines, [(first, last), ...]."""
+    runs: list[list[int]] = []
+    for n in sorted(lines):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return [(first, last) for first, last in runs]
 
 
 @contextlib.contextmanager
@@ -368,7 +992,8 @@ def _exit_code(code: object) -> str | None:
 
 
 class _Output(io.TextIOBase):
-    """Captures printed text as [step, text] pairs, joining writes made during the same step.
+    """Captures printed text as [step, text] pairs (format 2: [step, text, call]), joining
+    writes made during the same step (and call).
     Past MAX_OUTPUT characters, printed text is only counted, so heavy printing can't swell the
     trace or use up memory. Bytes written to its .buffer are kept as text too."""
 
@@ -402,11 +1027,12 @@ class _Output(io.TextIOBase):
             self._keep(f"\n… {self.dropped:,} more characters were printed but not kept\n")
 
     def _keep(self, text: str) -> None:
-        step = max(len(self.recorder.states) - 1, 0)
-        if self.chunks and self.chunks[-1][0] == step:
-            self.chunks[-1][1] += text
+        step, call = self.recorder.written_at()
+        last = self.chunks[-1] if self.chunks else None
+        if last is not None and last[0] == step and (call is None or last[2] == call):
+            last[1] += text
         else:
-            self.chunks.append([step, text])
+            self.chunks.append([step, text] if call is None else [step, text, call])
 
 
 class _Bytes(io.BufferedIOBase):

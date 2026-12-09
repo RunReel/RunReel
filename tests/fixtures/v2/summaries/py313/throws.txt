@@ -1,0 +1,25 @@
+calls:
+   0 main: fresh, returned
+   1   catcher: fresh, yielded
+   2   catcher: resumes row 1, yielded
+   3   catcher: resumes row 1, yielded
+   4   straight_back: fresh, yielded
+   5   straight_back: resumes row 4, yielded
+   6   straight_back: resumes row 4, yielded
+   7   passer: fresh, yielded
+   8   passer: resumes row 7, raised
+   9   tidy: fresh, yielded
+  10   tidy: resumes row 9, raised
+  11   stubborn: fresh, yielded
+  12   stubborn: resumes row 11, raised
+  13   passer: fresh, raised
+exceptions:
+   0 KeyError at row 2 line 11: stopped in row 2 (thrown in)
+   1 KeyError at row 3 line 11: stopped in row 3 (thrown in)
+   2 ValueError at row 5 line 19: stopped in row 5 (thrown in)
+   3 ValueError at row 6 line 19: stopped in row 6 (thrown in)
+   4 IndexError at row 8 line 25: stopped in row 0 (thrown in)
+   5 GeneratorExit at row 10 line 31: stopped in row 0 (thrown in, stopped outside)
+   6 GeneratorExit at row 12 line 38: stopped in row 0 (thrown in, stopped outside)
+   7 TypeError at row 13 line 24: stopped in row 0 (thrown in)
+how: - - yield resume yield resume yield - yield resume yield resume yield - yield resume unwind - yield resume unwind - yield resume unwind - unwind -

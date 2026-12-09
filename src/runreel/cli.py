@@ -14,7 +14,16 @@ from typing import Any
 
 from runreel import __version__
 from runreel.reel import write_reel
-from runreel.trace import MAX_STEPS, TIMEOUT, ExitedWhileLoading, Trace, record, state_at
+from runreel.trace import (
+    MAX_STEPS,
+    TIMEOUT,
+    ExitedWhileLoading,
+    Names,
+    Trace,
+    TraceV2,
+    record,
+    state_at,
+)
 
 RUN_HELP = """\
 Run FILE, record every step and write the reel: one HTML file that opens offline.
@@ -81,6 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", type=Path, help="reel to write (default: FILE with .reel.html)")
     run.add_argument("--open", action="store_true", help="open the reel in your browser")
     run.add_argument("--no-mark", action="store_true", help='hide the "made with RunReel" link')
+    # Trace format 2 (SPEC.md §5b), hidden until the player shows what it adds.
+    run.add_argument("--format", type=int, choices=(1, 2), default=1, help=argparse.SUPPRESS)
     return parser
 
 
@@ -181,6 +192,7 @@ def run(args: argparse.Namespace) -> int:
             return fail(f"can't read {args.stdin}: it isn't UTF-8 text")
     try:
         lines = None if args.lines is None else lines_in(args.lines, file)
+        schema: int = args.format
         trace = record(
             file,
             args.call,
@@ -189,6 +201,7 @@ def run(args: argparse.Namespace) -> int:
             args=args.args,
             stdin=stdin,
             timeout=args.timeout or None,
+            schema=schema,
         )
     except OSError as error:
         return fail(f"can't read {error.filename or file}: {error.strerror or error}")
@@ -205,7 +218,8 @@ def run(args: argparse.Namespace) -> int:
         return fail(f"{message}. {CALL_HINT}" if args.call else message)
     if not trace["steps"]:  # an empty reel would only puzzle, so say why there's nothing to show
         if "error" in trace:
-            return fail(f"{args.call or file} failed before any of its code ran: {trace['error']}")
+            failure = error_text(trace)
+            return fail(f"{args.call or file} failed before any of its code ran: {failure}")
         if lines is not None:
             return fail("no step was recorded: none of the lines given with --lines ran")
         if args.call:
@@ -239,7 +253,7 @@ def same_file(a: Path, b: Path) -> bool:
         return False
 
 
-def summary(trace: Trace, out: Path, timeout: float | None = None) -> str:
+def summary(trace: Trace | TraceV2, out: Path, timeout: float | None = None) -> str:
     """E.g. "reel: dijkstra.reel.html (29 KB) · 63 steps · result {0: 0, 1: 3}"."""
     steps = trace["steps"]
     count = len(steps)
@@ -247,24 +261,34 @@ def summary(trace: Trace, out: Path, timeout: float | None = None) -> str:
         f"reel: {out} ({max(out.stat().st_size // 1024, 1)} KB)",
         f"{count} step{'s' if count != 1 else ''}",
     ]
-    if trace.get("truncated"):
+    truncated = trace.get("truncated")
+    if truncated == "calls":
+        parts[-1] += " (truncated at the call limit)"
+    elif truncated:
         parts[-1] += " (truncated: raise --max-steps to see more)"
     if "stopped" in trace:
         parts.append(stopped(trace, timeout))
         if trace["stopped"] == "timeout":
             parts[-1] += " (raise --timeout to let it run longer)"
     if "error" in trace:
-        parts.append(f"error {trace['error']}")
+        parts.append(f"error {error_text(trace)}")
     elif "result" in trace:
-        heap = state_at(steps, len(steps) - 1)["heap"] if steps else {}
+        names = Names(trace) if trace["schema"] == 2 else None
+        heap = state_at(steps, len(steps) - 1, names)["heap"] if steps else {}
         parts.append(f"result {describe(trace['result'], heap)}")
-    printed = sum(text.count("\n") for _, text in trace.get("stdout", []))
+    printed = sum(chunk[1].count("\n") for chunk in trace.get("stdout", []))
     if printed:
         parts.append(f"printed {printed} line{'s' if printed != 1 else ''}")
     return " · ".join(parts)
 
 
-def stopped(trace: Trace, timeout: float | None) -> str:
+def error_text(trace: Trace | TraceV2) -> str:
+    """The trace's error as Python prints it, e.g. "KeyError: 'missing'"."""
+    error = trace["error"]
+    return error["text"] if isinstance(error, dict) else error
+
+
+def stopped(trace: Trace | TraceV2, timeout: float | None) -> str:
     """How the program was stopped, e.g. "stopped at the 60 s time limit"."""
     if trace.get("stopped") == "interrupt":
         return "stopped by Ctrl+C"
@@ -289,8 +313,8 @@ def _describe(value: Any, heap: dict[int, Any], depth: int) -> str:
     if "float" in value:
         return str(value["float"])
     obj = heap.get(value.get("ref", -1))
-    if obj is None or depth > 2:
-        return "…"
+    if obj is None or depth > 2:  # a format 2 label may still carry the printed form
+        return str(value.get("p", "…"))
     if obj["t"] == "repr":
         return str(obj["v"])
     if obj["t"] == "obj":

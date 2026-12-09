@@ -13,10 +13,17 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from runreel.trace.model import HeapObject, Value
-from runreel.trace.serialize import MAX_REPR, MAX_STR, Serializer, described, printed
+from runreel.trace.serialize import (
+    MAX_REPR,
+    MAX_STR,
+    Serializer,
+    described,
+    exception_text,
+    printed,
+)
 
 
-def snapshot(*roots: object, **options: int) -> tuple[list[Value], dict[int, HeapObject]]:
+def snapshot(*roots: object, **options: Any) -> tuple[list[Value], dict[int, HeapObject]]:
     serializer = Serializer(**options)
     values = [serializer.value(root) for root in roots]
     return values, serializer.heap()
@@ -743,4 +750,140 @@ def test_an_exception_keeps_its_message_when_python_prints_it_from_plain_values(
     ]
     for error, text in cases:
         assert described(error) == text
+    assert called == []
+
+
+def test_format_2_labels_values_briefly_and_queues_nothing() -> None:
+    """A label (SPEC.md §5b.7) is a scalar, a string cut at 60 characters, a small tuple or
+    frozenset printed, or a reference, printed too for a small list, dict or set and for a
+    class, function or module. Labelling gives an object its id, but the next heap() doesn't
+    show it."""
+    serializer = Serializer(v2=True)
+    pair, items = [1, 2], ["a" * 40, "b"]
+    values: list[object] = [
+        None,
+        True,
+        2.5,
+        math.inf,
+        7,
+        2**60,
+        "short",
+        "x" * 70,
+        (1, "a"),
+        frozenset({2}),
+        (1, 2, 3, 4, 5),
+        pair,
+        {"k": b"v"},
+        items,
+        [[1]],
+        len,
+        int,
+        math,
+        Box(1),
+        pair,
+    ]
+    assert [serializer.label(value) for value in values] == [
+        None,
+        True,
+        2.5,
+        {"inf": 1},
+        7,
+        {"cls": 0, "p": "1152921504606846976"},  # past 2**53, so tagged with its class
+        "short",
+        "x" * 60 + "…",
+        {"cls": 1, "p": "(1, 'a')"},
+        {"cls": 2, "p": "frozenset({2})"},
+        {"ref": 1},  # more items than a label prints
+        {"ref": 2, "p": "[1, 2]"},
+        {"ref": 3, "p": "{'k': b'v'}"},
+        {"ref": 4, "p": "['" + "a" * 38 + "…"},  # printed forms are cut at 40 characters
+        {"ref": 5},  # it holds a list, not only scalars
+        {"ref": 6, "p": "<built-in function len>"},
+        {"ref": 7, "p": "<class 'int'>"},
+        {"ref": 8, "p": "<module 'math'>"},
+        {"ref": 9},
+        {"ref": 2, "p": "[1, 2]"},
+    ]
+    assert serializer.heap() == {}
+    assert [row[1] for row in serializer.classes] == [
+        "int",
+        "tuple",
+        "frozenset",
+        "list",
+        "dict",
+        "builtin_function_or_method",
+        "type",
+        "module",
+        "Box",
+    ]
+    assert serializer.objs == [1, 3, 4, 3, 3, 5, 6, 7, 8]
+    assert serializer.value(pair) == {"ref": 2}
+    assert serializer.heap()[2]["c"] == 3
+
+
+def test_format_2_objects_carry_their_class_as_a_row_of_classes() -> None:
+    """An object's row in objs is the class it had when first seen, and a heap object's c is
+    its class now. Classes are told apart by identity, and one whose name isn't the end of
+    its qualname keeps its name too."""
+
+    def made() -> type:
+        class Twin:
+            pass
+
+        return Twin
+
+    class Renamed:
+        pass
+
+    Renamed.__name__ = "Other"
+    box = Box([1])
+    serializer = Serializer(v2=True)
+    for thing in (box, made()(), made()(), Renamed(), len):
+        serializer.value(thing)
+    heap = serializer.heap()
+    local = f"{test_format_2_objects_carry_their_class_as_a_row_of_classes.__name__}.<locals>"
+    assert serializer.classes == [
+        [__name__, "Box"],
+        [__name__, f"{local}.made.<locals>.Twin"],
+        [__name__, f"{local}.made.<locals>.Twin"],
+        [__name__, f"{local}.Renamed", "Other"],
+        ["builtins", "builtin_function_or_method"],
+        ["builtins", "list"],
+    ]
+    assert serializer.objs == [0, 1, 2, 3, 4, 5]
+    assert [heap[oid]["c"] for oid in range(1, 7)] == [0, 1, 2, 3, 4, 5]
+    assert heap[5]["t"] == "repr"
+    box.__class__ = Guarded
+    serializer.value(box)
+    assert serializer.heap()[1]["c"] == 6 and serializer.classes[6] == [__name__, "Guarded"]
+    assert serializer.objs[0] == 0
+    _, old = snapshot(Box(1))
+    assert "c" not in old[1]
+
+
+def test_format_2_keeps_an_exceptions_message_or_else_prints_its_arguments() -> None:
+    called: list[str] = []
+
+    class Shown:
+        def __repr__(self) -> str:
+            called.append("repr")
+            return "shown"
+
+    class Oops(Exception):
+        def __str__(self) -> str:
+            called.append("str")
+            return "oops"
+
+    shown = f"<{__name__}.{Shown.__qualname__} object>"
+    cases: list[tuple[BaseException, tuple[str, bool]]] = [
+        (ValueError("bad", 3), ("('bad', 3)", False)),
+        (KeyError("k"), ("'k'", False)),
+        (StopIteration(), ("", False)),
+        (ValueError(f"made {object()!r}"), ("made <object object>", False)),
+        (ValueError("x" * 300), ("x" * MAX_REPR + "…", False)),
+        (Oops("x", 3), ("Oops('x', 3)", True)),  # its own __str__ would run the program's code
+        (ValueError(Shown()), (f"ValueError({shown})", True)),
+    ]
+    for error, expected in cases:
+        assert exception_text(error) == expected
     assert called == []

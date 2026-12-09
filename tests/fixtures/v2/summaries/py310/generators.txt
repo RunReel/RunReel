@@ -1,0 +1,28 @@
+calls:
+   0 main: fresh, returned
+   1   count_up: fresh, yielded
+   2   count_up: resumes row 1, yielded
+   3   count_up: resumes row 1, yielded
+   4   count_up: resumes row 1, returned
+   5   count_up: fresh, yielded
+   6   count_up: resumes row 5, yielded
+   7   count_up: resumes row 5, raised
+   8   main.<locals>.<genexpr>: fresh, yielded
+   9   main.<locals>.<genexpr>: resumes row 8, yielded
+  10   main.<locals>.<genexpr>: resumes row 8, yielded
+  11   main.<locals>.<genexpr>: resumes row 8, yielded
+  12   main.<locals>.<genexpr>: resumes row 8, returned
+  13   relay: fresh, yielded
+  14     count_up: fresh, yielded
+  15   relay: resumes row 13, yielded
+  16     count_up: resumes row 14, yielded
+  17   count_up: resumes row 14, raised
+  18   relay: resumes row 13, raised
+  19   count_up: fresh, yielded
+  20   count_up: resumes row 19, raised
+exceptions:
+   0 ValueError at row 7 line 3: stopped in row 0 (thrown in)
+   1 GeneratorExit at row 17 line 3: stopped in row 0 (thrown in, stopped outside)
+   2 GeneratorExit at row 18 line 9: stopped in row 0 (thrown in, stopped outside)
+   3 GeneratorExit at row 20 line 3: stopped in row 0 (thrown in, stopped outside)
+how: - - yield resume yield resume yield resume - - yield resume yield resume unwind - yield resume yield resume yield resume yield resume - - - yield yield resume resume yield yield resume unwind resume unwind - yield resume unwind -

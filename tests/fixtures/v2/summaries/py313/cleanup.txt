@@ -1,0 +1,40 @@
+calls:
+   0 main: fresh, returned
+   1   guarded: fresh, returned
+   2     Guard.__enter__: fresh, returned
+   3     fail: fresh, raised
+   4     Guard.__exit__: fresh, returned
+   5   guarded: fresh, raised
+   6     Guard.__enter__: fresh, returned
+   7     fail: fresh, raised
+   8     Guard.__exit__: fresh, returned
+   9   managed: fresh, yielded
+  10   managed: resumes row 9, returned
+  11   managed: fresh, yielded
+  12   fail: fresh, raised
+  13   managed: resumes row 11, raised
+  14   replaced: fresh, raised
+  15     fail: fresh, raised
+  16     fail: fresh, raised
+  17   clauses: fresh, returned
+  18     fail: fresh, raised
+  19   clauses: fresh, returned
+  20     fail: fresh, raised
+  21   clauses: fresh, returned
+  22     fail: fresh, raised
+  23   nested: fresh, returned
+  24     fail: fresh, raised
+  25     fail: fresh, raised
+exceptions:
+   0 KeyError at row 3 line 29: stopped in row 1
+   1 ValueError at row 7 line 29: stopped in row 0
+   2 IndexError at row 12 line 29: stopped in row 0
+   3 IndexError at row 13 line 23: stopped in row 0 (thrown in, stopped outside)
+   4 ValueError at row 15 line 29: stopped in row 14
+   5 RuntimeError at row 16 line 29: stopped in row 0, context 4
+   6 KeyError at row 18 line 29: stopped in row 17
+   7 TypeError at row 20 line 29: stopped in row 19
+   8 LookupError at row 22 line 29: stopped in row 21
+   9 ValueError at row 24 line 29: stopped in row 23
+  10 TypeError at row 25 line 29: stopped in row 23, context 9
+how: - - - - - unwind - - - - - - - unwind - - unwind - yield resume - - yield - unwind resume unwind - - unwind - unwind unwind - - unwind - - - unwind - - - unwind - - - unwind - unwind - -

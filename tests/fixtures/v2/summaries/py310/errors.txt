@@ -1,0 +1,14 @@
+calls:
+   0 main: fresh, raised
+   1   safe: fresh, returned
+   2     check: fresh, returned
+   3   safe: fresh, returned
+   4     check: fresh, raised
+   5   again: fresh, raised
+   6     check: fresh, raised
+   7   check: fresh, raised
+exceptions:
+   0 ValueError at row 4 line 3: stopped in row 3
+   1 ValueError at row 6 line 3: stopped in row 0
+   2 ValueError at row 7 line 3: left the run
+how: - - - - - - - unwind - - - unwind unwind - unwind unwind

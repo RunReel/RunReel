@@ -1,37 +1,68 @@
-"""Trace format v1: the model types, the keyframe/delta codec and the Python tracer."""
+"""Trace formats 1 and 2: the model types, the keyframe/delta codec, format 2's calls table and
+the Python tracer, which writes format 1."""
 
-from runreel.trace.codec import KEY_EVERY, dumps, encode, iter_states, state_at
+from runreel.trace.calls import CallTable
+from runreel.trace.codec import (
+    KEY_EVERY,
+    MAX_GAP,
+    MIN_GAP,
+    Encoder,
+    Names,
+    check_version,
+    decode,
+    dumps,
+    encode,
+    iter_states,
+    state_at,
+)
 from runreel.trace.model import (
     SCHEMA_VERSION,
+    SCHEMA_VERSIONS,
     Event,
+    ExceptionFlag,
+    FnFlag,
     Frame,
     FramePatch,
     HeapObject,
+    How,
     ObjectPatch,
     Source,
     State,
     Step,
     Trace,
+    TraceV2,
     Value,
 )
 from runreel.trace.tracer import MAX_STEPS, TIMEOUT, ExitedWhileLoading, record
 
 __all__ = [
     "KEY_EVERY",
+    "MAX_GAP",
     "MAX_STEPS",
+    "MIN_GAP",
     "SCHEMA_VERSION",
+    "SCHEMA_VERSIONS",
     "TIMEOUT",
+    "CallTable",
+    "Encoder",
     "Event",
+    "ExceptionFlag",
     "ExitedWhileLoading",
+    "FnFlag",
     "Frame",
     "FramePatch",
     "HeapObject",
+    "How",
+    "Names",
     "ObjectPatch",
     "Source",
     "State",
     "Step",
     "Trace",
+    "TraceV2",
     "Value",
+    "check_version",
+    "decode",
     "dumps",
     "encode",
     "iter_states",

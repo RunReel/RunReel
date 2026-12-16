@@ -17,6 +17,7 @@ import {
   SPEEDS,
   stepFromHash,
   stepMs,
+  stepNotes,
   type TraceV1,
   type TraceV2,
 } from "../src/ui/model";
@@ -74,6 +75,24 @@ describe("player model", () => {
     expect(errorText({ ...v2, error: { text: "ValueError: empty", x: 1 } })).toBe("ValueError: empty");
     const v1: TraceV1 = { schema: 1, language: "python", source: { file: "a.py", text: "x = 1", entry: "" }, steps: [], error: "boom" };
     expect([sourceOf(v1), namesFor(v1), errorText(v1)]).toEqual([v1.source, undefined, "boom"]);
+  });
+
+  it("words what a step did and, at the last step, how the run ended", () => {
+    const v2 = v2Sample as unknown as TraceV2;
+    const names = namesFor(v2);
+    const last = v2.steps.length - 1;
+    const notes = (n: number, trace = v2) => stepNotes(trace, stateAt(v2.steps, n, names), n === last);
+    expect(notes(9)).toEqual([]); // a line step
+    expect(notes(10)).toEqual([{ text: "↩ yields 0", error: false }]);
+    expect(notes(12)).toEqual([{ text: "⚠ KeyError: 'late'", error: true }]);
+    expect(notes(21)).toEqual([{ text: "↩ returns None", error: false }]);
+    expect(notes(last)).toEqual([{ text: "↩ leaves because of ValueError: empty", error: true }]);
+    const ended: TraceV2 = { ...v2, error: { text: "ValueError: empty", x: 1 }, stopped: "timeout" };
+    expect(notes(last, ended).slice(1)).toEqual([
+      { text: "The run ended with ValueError: empty", error: true },
+      { text: "The run was stopped here, at the time limit.", error: false },
+    ]);
+    expect(notes(21, ended)).toEqual([{ text: "↩ returns None", error: false }]); // not the last step
   });
 
   it("shows a masked secret as dots, and a tag from a newer format as ?", () => {

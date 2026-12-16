@@ -5,7 +5,7 @@ import { composeScene } from "../render/compose";
 import { ARROW_DEFS, esc, itemInner, round, type Item, type Scene } from "../render/scene";
 import { formatValue } from "../view/format";
 import { inferViews } from "../view/infer";
-import { actionForKey, endNote, errorText, exceptionText, firstSteps, FORMATS, hashForStep, limitOf, moveMs, namesFor, printedBy, sourceOf, SPEEDS, STOPS, stepFromHash, stepMs, type TraceFile } from "./model";
+import { actionForKey, firstSteps, FORMATS, hashForStep, limitOf, moveMs, namesFor, printedBy, sourceOf, SPEEDS, STOPS, stepFromHash, stepMs, stepNotes, type TraceFile } from "./model";
 import { STYLES } from "./styles";
 
 export interface MountOptions {
@@ -170,18 +170,9 @@ function variablesHtml(state: State, prev: State | undefined, trace: TraceFile, 
     });
     return `<div class="rr-frame"><h2>${esc(frame.fn)}()</h2><dl>${rows.join("") || "<dd>no variables yet</dd>"}</dl></div>`;
   });
-  const events: string[] = [];
-  if (state.ev === "return" && state.how === "unwind") {
-    events.push(`<p class="rr-event rr-error">↩ leaves because of ${esc(exceptionText(trace, state))}</p>`);
-  } else if (state.ev === "return") {
-    const verb = state.how === "yield" ? "yields" : "returns";
-    events.push(`<p class="rr-event">↩ ${verb} ${esc(formatValue(state.ret, state.heap, 1))}</p>`);
-  }
-  if (state.ev === "exception") events.push(`<p class="rr-event rr-error">⚠ ${esc(exceptionText(trace, state))}</p>`);
-  const error = errorText(trace);
-  if (last && error) events.push(`<p class="rr-event rr-error">The run ended with ${esc(error)}</p>`);
-  const note = endNote(trace);
-  if (last && note) events.push(`<p class="rr-event">${esc(note)}</p>`);
+  const events = stepNotes(trace, state, last).map(
+    (note) => `<p class="rr-event${note.error ? " rr-error" : ""}">${esc(note.text)}</p>`,
+  );
   const printed = printedBy(trace.stdout, n);
   if (printed) events.push(`<pre class="rr-out" aria-label="Printed output">${esc(printed)}</pre>`);
   return events.join("") + frames.join("");

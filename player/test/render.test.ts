@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { stateAt, type Step } from "../src/core/trace";
+import { stateAt } from "../src/core/trace";
 import { composeScene } from "../src/render/compose";
 import { sceneToSvg, type Item } from "../src/render/scene";
+import { namesFor, sourceOf, type TraceFile } from "../src/ui/model";
 import { inferViews, type GridView } from "../src/view/infer";
 import type { State } from "../src/core/trace";
 import binarySearch from "../../tests/fixtures/golden/py312/binary_search.json";
@@ -12,11 +13,11 @@ import lcs from "../../tests/fixtures/golden/py312/lcs.json";
 import reverseList from "../../tests/fixtures/golden/py312/reverse_list.json";
 
 const TRACES = { binary_search: binarySearch, bst_insert: bstInsert, dijkstra, lcs, reverse_list: reverseList } as const;
-const sceneAt = (trace: { steps: unknown; source: { text: string } }, n: number) => {
-  const steps = trace.steps as Step[];
-  const lines = trace.source.text.split("\n");
-  return composeScene(inferViews(stateAt(steps, n), n > 0 ? stateAt(steps, n - 1) : undefined, lines));
-};
+/** A golden's state after step n, named from its tables. */
+const stateOf = (golden: unknown, n: number) => stateAt((golden as TraceFile).steps, n, namesFor(golden as TraceFile));
+const linesOf = (golden: unknown) => sourceOf(golden as TraceFile).text.split("\n");
+const sceneAt = (golden: unknown, n: number) =>
+  composeScene(inferViews(stateOf(golden, n), n > 0 ? stateOf(golden, n - 1) : undefined, linesOf(golden)));
 
 describe("renderers", () => {
   // Golden SVGs at a few steps of each example; update with `npx vitest run -u`.
@@ -38,8 +39,7 @@ describe("renderers", () => {
   });
 
   it("outlines the grid cell being filled and shades the cells it reads", () => {
-    const steps = lcs.steps as Step[];
-    const [grid] = inferViews(stateAt(steps, 39), stateAt(steps, 38), lcs.source.text.split("\n")) as [GridView];
+    const [grid] = inferViews(stateOf(lcs, 39), stateOf(lcs, 38), linesOf(lcs)) as [GridView];
     const boxes = sceneAt(lcs, 39).items.filter((i) => i.type === "box");
     expect(boxes.filter((i) => i.cls === "rr-focus").map((i) => i.key)).toEqual([`${grid.key}:focus`]);
     expect(boxes.filter((i) => i.cls === "rr-read").map((i) => i.key).sort()).toEqual([`${grid.key}:1:3`, `${grid.key}:2:2`]);

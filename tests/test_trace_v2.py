@@ -252,14 +252,15 @@ def test_formats_other_than_1_and_2_are_refused() -> None:
     ids=lambda path: str(path.relative_to(FIXTURES / "v1")),
 )
 def test_the_frozen_format_1_fixtures_still_decode(golden: Path) -> None:
-    """fixtures/v1 keeps format 1 traces for the decoders once the recorder writes format 2.
-    Until then they're today's goldens, unchanged."""
+    """fixtures/v1 keeps format 1 traces for the decoders, now that the examples' goldens are
+    format 2. The codec's own fixtures are still format 1, so those copies match them."""
     if golden.name == "sample-states.json":
         assert golden.read_text() == (FIXTURES / "sample-states.json").read_text()
         return
     trace = json.loads(golden.read_text(encoding="utf-8"))
     live = FIXTURES / golden.relative_to(FIXTURES / "v1")
-    assert golden.read_text() == live.read_text()
+    if live.parent.parent.name != "golden":
+        assert golden.read_text() == live.read_text()
     V1_VALIDATOR.validate(trace)
     assert canonical(list(decode(trace))) == canonical(list(iter_states(trace["steps"])))
     if golden.name == "sample-trace.json":

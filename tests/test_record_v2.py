@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pytest
 from test_events import CASES
-from test_examples import EXAMPLES, GOLDEN
+from test_examples import EXAMPLES, FROZEN
 from test_trace_v2 import VALIDATOR
 from test_tracer import BACKENDS, PROBES, program
 
@@ -86,7 +86,7 @@ def sound(trace: TraceV2) -> list[str]:
 @pytest.mark.parametrize("name", EXAMPLES)
 def test_each_example_decodes_to_its_frozen_format_1_states(name: str) -> None:
     trace = record(ROOT / "examples" / f"{name}.py", EXAMPLES[name], schema=2)
-    golden: Trace = json.loads((GOLDEN / f"{name}.json").read_text(encoding="utf-8"))
+    golden: Trace = json.loads((FROZEN / f"{name}.json").read_text(encoding="utf-8"))
     frozen = as_format_1(list(iter_states(golden["steps"])))
     assert as_format_1(v2(trace)) == frozen
     assert sound(trace) == []

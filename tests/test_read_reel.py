@@ -58,12 +58,17 @@ def read_reel() -> ModuleType:
     return module
 
 
-@pytest.mark.parametrize("golden", sorted(GOLDEN.glob("*/*.json")), ids=lambda p: p.stem)
+@pytest.mark.parametrize(
+    "golden",
+    [*sorted(GOLDEN.glob("*/*.json")), *sorted((GOLDEN.parent / "v1" / "golden").glob("*/*.json"))],
+    ids=lambda path: str(path.relative_to(GOLDEN.parent).with_suffix("")),
+)
 def test_read_reel_rebuilds_each_state_as_runreel_does(golden: Path) -> None:
-    steps = json.loads(golden.read_text(encoding="utf-8"))["steps"]
-    rebuilt = [json.loads(json.dumps(state)) for state in read_reel().states(steps)]
-    expected = [json.loads(json.dumps(state)) for state in iter_states(steps)]
-    assert rebuilt == expected
+    trace = json.loads(golden.read_text(encoding="utf-8"))
+    reader = read_reel()
+    names = reader.Names(trace) if trace["schema"] == 2 else None
+    rebuilt = [json.dumps(state, sort_keys=True) for state in reader.states(trace["steps"], names)]
+    assert rebuilt == as_runreel_decodes(trace)
 
 
 @given(state_sequences(), st.integers(min_value=1, max_value=6))

@@ -1,10 +1,143 @@
 {
- "schema": 1,
+ "schema": 2,
  "language": "python",
- "source": {
-  "file": "dijkstra.py",
-  "text": "import heapq\n\n\ndef dijkstra(graph, source):\n    dist = {node: float(\"inf\") for node in graph}\n    dist[source] = 0\n    heap = [(0, source)]\n    while heap:\n        d, node = heapq.heappop(heap)\n        if d > dist[node]:\n            continue\n        for neighbour, weight in graph[node]:\n            nd = d + weight\n            if nd < dist[neighbour]:\n                dist[neighbour] = nd\n                heapq.heappush(heap, (nd, neighbour))\n    return dist\n\n\nG = {0: [(1, 4), (2, 1)], 1: [(3, 1)], 2: [(1, 2), (3, 5)], 3: []}\n\nif __name__ == \"__main__\":\n    print(dijkstra(G, 0))\n",
-  "entry": "dijkstra(G, 0)"
+ "python": "",
+ "run": {
+  "how": "call",
+  "entry": "dijkstra(G, 0)",
+  "file": 0,
+  "focus": [
+   "dijkstra.py"
+  ]
+ },
+ "files": [
+  {
+   "path": "dijkstra.py",
+   "text": "import heapq\n\n\ndef dijkstra(graph, source):\n    dist = {node: float(\"inf\") for node in graph}\n    dist[source] = 0\n    heap = [(0, source)]\n    while heap:\n        d, node = heapq.heappop(heap)\n        if d > dist[node]:\n            continue\n        for neighbour, weight in graph[node]:\n            nd = d + weight\n            if nd < dist[neighbour]:\n                dist[neighbour] = nd\n                heapq.heappush(heap, (nd, neighbour))\n    return dist\n\n\nG = {0: [(1, 4), (2, 1)], 1: [(3, 1)], 2: [(1, 2), (3, 5)], 3: []}\n\nif __name__ == \"__main__\":\n    print(dijkstra(G, 0))\n",
+   "tries": []
+  }
+ ],
+ "fns": [
+  [
+   0,
+   "dijkstra",
+   4,
+   [
+    "graph",
+    "source"
+   ],
+   128
+  ],
+  [
+   0,
+   "dijkstra.<locals>.<dictcomp>",
+   5,
+   [
+    ".0"
+   ],
+   192
+  ]
+ ],
+ "classes": [
+  [
+   "builtins",
+   "dict"
+  ],
+  [
+   "builtins",
+   "list"
+  ],
+  [
+   "builtins",
+   "tuple"
+  ],
+  [
+   "builtins",
+   "dict_keyiterator"
+  ]
+ ],
+ "objs": [
+  0,
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  2,
+  2,
+  2,
+  0,
+  1,
+  2,
+  2,
+  2,
+  2,
+  2,
+  2
+ ],
+ "calls": {
+  "f": [
+   0,
+   1
+  ],
+  "d": [
+   0,
+   1
+  ],
+  "fr": [
+   0,
+   0
+  ],
+  "ln": [
+   0,
+   5
+  ],
+  "s": [
+   0,
+   2
+  ],
+  "n": [
+   63,
+   7
+  ],
+  "a": [
+   [
+    {
+     "ref": 1
+    },
+    0
+   ],
+   [
+    {
+     "cls": 3
+    }
+   ]
+  ],
+  "o": [
+   0,
+   0
+  ],
+  "r": [
+   {
+    "ref": 11,
+    "p": "{0: 0, 1: 3, 2: 1, 3: 4}"
+   },
+   {
+    "ref": 11,
+    "p": "{0: inf, 1: inf, 2: inf, 3: inf}"
+   }
+  ]
+ },
+ "exceptions": {
+  "cls": [],
+  "text": [],
+  "c": [],
+  "ln": [],
+  "fate": [],
+  "by": [],
+  "ctx": [],
+  "fl": []
  },
  "steps": [
   {
@@ -16,7 +149,7 @@
    ],
    "frames": {
     "1": {
-     "fn": "dijkstra",
+     "f": 0,
      "set": {
       "graph": {
        "ref": 1
@@ -28,7 +161,6 @@
    "heap": {
     "1": {
      "t": "map",
-     "cls": "dict",
      "items": [
       [
        0,
@@ -58,7 +190,6 @@
     },
     "2": {
      "t": "seq",
-     "cls": "list",
      "items": [
       {
        "ref": 6
@@ -70,7 +201,6 @@
     },
     "3": {
      "t": "seq",
-     "cls": "list",
      "items": [
       {
        "ref": 8
@@ -79,7 +209,6 @@
     },
     "4": {
      "t": "seq",
-     "cls": "list",
      "items": [
       {
        "ref": 9
@@ -91,12 +220,10 @@
     },
     "5": {
      "t": "seq",
-     "cls": "list",
      "items": []
     },
     "6": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       1,
       4
@@ -104,7 +231,6 @@
     },
     "7": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       2,
       1
@@ -112,7 +238,6 @@
     },
     "8": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       3,
       1
@@ -120,7 +245,6 @@
     },
     "9": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       1,
       2
@@ -128,7 +252,6 @@
     },
     "10": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       3,
       5
@@ -143,13 +266,13 @@
   {
    "ev": "call",
    "line": 5,
-   "stack": [
+   "st": [
     1,
     2
    ],
    "frames": {
     "2": {
-     "fn": "<dictcomp>"
+     "f": 1
     }
    }
   },
@@ -207,7 +330,6 @@
    "heap": {
     "11": {
      "t": "map",
-     "cls": "dict",
      "items": [
       [
        0,
@@ -243,7 +365,7 @@
   {
    "ev": "line",
    "line": 6,
-   "stack": [
+   "st": [
     1
    ],
    "frames": {
@@ -288,7 +410,6 @@
    "heap": {
     "12": {
      "t": "seq",
-     "cls": "list",
      "items": [
       {
        "ref": 13
@@ -297,7 +418,6 @@
     },
     "13": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       0,
       0
@@ -402,7 +522,6 @@
     },
     "14": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       4,
       1
@@ -473,7 +592,6 @@
     },
     "15": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       1,
       2
@@ -582,7 +700,6 @@
     },
     "16": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       3,
       1
@@ -653,7 +770,6 @@
     },
     "17": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       6,
       3
@@ -761,7 +877,6 @@
     },
     "18": {
      "t": "seq",
-     "cls": "tuple",
      "items": [
       4,
       3
@@ -903,7 +1018,13 @@
    }
   }
  ],
+ "limits": {
+  "steps": 5000,
+  "calls": 50000,
+  "objects": 1000
+ },
  "result": {
-  "ref": 11
+  "ref": 11,
+  "p": "{0: 0, 1: 3, 2: 1, 3: 4}"
  }
 }

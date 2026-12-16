@@ -20,7 +20,7 @@ from __future__ import annotations
 from enum import IntFlag
 from typing import Any, Literal, TypedDict
 
-SCHEMA_VERSION = 1  # the format the tracer writes
+SCHEMA_VERSION = 2  # the format the tracer writes
 SCHEMA_VERSIONS = (1, 2)  # the formats the codec reads
 
 Event = Literal["call", "line", "return", "exception"]

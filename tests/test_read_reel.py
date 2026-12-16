@@ -843,6 +843,26 @@ def test_read_reel_takes_resumes_and_parameters_from_format_2s_tables(tmp_path: 
     assert changes(run(str(reel), "--steps").stdout)[0].startswith("call front(a=[3, -1]),")
 
 
+@pytest.mark.parametrize(
+    ("truncated", "limit", "rest"),
+    [
+        ("steps", "step limit", "the rest ran unrecorded"),
+        ("calls", "call limit", "the rest ran unrecorded"),
+        ("size", "size cap", "the rest ran unrecorded"),
+        ("lines", "step limit", "only calls were recorded after it"),
+    ],
+)
+def test_read_reel_names_the_limit_that_cut_the_run_short(
+    tmp_path: Path, truncated: str, limit: str, rest: str
+) -> None:
+    trace = json.loads((V2 / "sample-trace.json").read_text(encoding="utf-8"))
+    trace["truncated"] = truncated
+    reel = write_reel(trace, tmp_path / "cut.reel.html", player="")
+    told = run(str(reel)).stdout
+    assert f"27 steps · truncated: the {limit} was reached, and {rest} · result 7" in told
+    assert f"The {limit} was reached, so lines that ran after it aren't marked." in told
+
+
 def test_read_reel_refuses_a_format_it_doesnt_read(tmp_path: Path) -> None:
     reel = v2_sample_reel(tmp_path)
     page = reel.read_text(encoding="utf-8")

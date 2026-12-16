@@ -9,6 +9,7 @@ import {
   exceptionText,
   firstSteps,
   hashForStep,
+  limitOf,
   moveMs,
   namesFor,
   printedBy,
@@ -46,6 +47,19 @@ describe("player model", () => {
     expect(endNote(trace({ truncated: true, stopped: "timeout" }))).toBe(
       "The run went on past the step limit, so only the first steps were recorded, and it was stopped at the time limit.",
     );
+  });
+
+  it("names the limit that cut a format 2 run short", () => {
+    const cut = (truncated?: NonNullable<TraceV2["truncated"]>, stopped?: TraceV2["stopped"]): TraceV2 => ({
+      ...(v2Sample as unknown as TraceV2), ...(truncated ? { truncated } : {}), ...(stopped ? { stopped } : {}),
+    });
+    expect(endNote(cut("steps"))).toBe("The run went on past the step limit; only the first steps were recorded.");
+    expect(endNote(cut("calls"))).toBe("The run went on past the call limit; only the first steps were recorded.");
+    expect(endNote(cut("size"))).toBe("The run went on past the size cap; only the first steps were recorded.");
+    expect(endNote(cut("lines", "interrupt"))).toBe(
+      "The run went on past the step limit, so after it only its calls were recorded, and it was stopped with Ctrl+C.",
+    );
+    expect([limitOf(cut()), limitOf(cut("calls"))]).toEqual(["", "the call limit"]);
   });
 
   it("reads a format 2 trace's file, exceptions and error from its tables", () => {

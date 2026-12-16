@@ -45,3 +45,14 @@ def test_format_1_is_still_written_as_before(name: str) -> None:
     V1_VALIDATOR.validate(json.loads(dumps(trace)))
     expected = json.dumps(trace, indent=1, ensure_ascii=False) + "\n"
     assert (FROZEN / f"{name}.json").read_text(encoding="utf-8") == expected
+
+
+@pytest.mark.parametrize("name", EXAMPLES)
+def test_format_2_costs_little_more_than_format_1(name: str) -> None:
+    """Format 2 adds its tables but sends the stack as changes, so a trace grows by at most 5%
+    and 1 KB."""
+    old, new = (
+        len(dumps(json.loads((folder / f"{name}.json").read_text(encoding="utf-8"))).encode())
+        for folder in (FROZEN, GOLDEN)
+    )
+    assert new <= old * 1.05 + 1024

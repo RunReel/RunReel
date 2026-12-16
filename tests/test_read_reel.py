@@ -5,7 +5,9 @@ lists the steps with what changed at each, and turns what it can't read into one
 from __future__ import annotations
 
 import ast
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shlex
@@ -371,12 +373,13 @@ main()
 """
 
 
-def test_read_reel_tells_apart_what_looks_alike(tmp_path: Path) -> None:
+@pytest.mark.parametrize("schema", [1, 2])
+def test_read_reel_tells_apart_what_looks_alike(tmp_path: Path, schema: int) -> None:
     """Rows that are one list, a list changed in place or replaced, False and 0, a dict's
     keys moving, a generator resumed or never resumed, an exception leaving through finally,
     a yield from ending, a decorated class and a closure's shared variable."""
     (tmp_path / "narrated.py").write_text(NARRATED)
-    trace = record(tmp_path / "narrated.py")
+    trace = record(tmp_path / "narrated.py", schema=schema)
     reel = write_reel(trace, tmp_path / "narrated.reel.html", player="")
     listing = run(str(reel), "--steps", "1-5000").stdout
     changed = "\n".join(changes(listing))
@@ -791,6 +794,25 @@ def test_read_reel_reads_format_2(tmp_path: Path) -> None:
     ]
     assert changed[22] == "call check(token=''), rest=[] (in demo)"
     assert changed[25:27] == ["raises ValueError: empty", "leaves because of the exception"]
+
+
+@pytest.mark.parametrize("program", [NARRATED, FLOW], ids=["narrated", "flow"])
+def test_read_reel_tells_a_run_the_same_in_either_format(tmp_path: Path, program: str) -> None:
+    """Format 2 adds tables but records the same steps, so the overview, the steps and the
+    printed text read the same. Format 2 changes the stack with st, not stack."""
+    reader = read_reel()
+    (tmp_path / "program.py").write_text(program)
+    told = []
+    for schema in (1, 2):
+        trace = record(tmp_path / "program.py", schema=schema)
+        reel = str(write_reel(trace, tmp_path / "program.reel.html", player=""))
+        loaded = reader.load(reel)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            reader.overview(loaded, reel)
+            reader.list_steps(loaded, 1, len(loaded["steps"]))
+            print(reader.printed(loaded))
+        told.append(out.getvalue())
+    assert told[0] == told[1]
 
 
 def test_read_reel_doesnt_tell_an_exception_that_ends_a_loop(tmp_path: Path) -> None:

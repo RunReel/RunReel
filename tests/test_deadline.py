@@ -68,9 +68,10 @@ def f():
 @posix
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_an_endless_loop_is_stopped_at_the_time_limit(tmp_path: Path, backend: str) -> None:
-    report = run(tmp_path, LOOP, timeout=0.5, backend=backend)
+    # 1,000 steps take well under the time limit, in either format.
+    report = run(tmp_path, LOOP, timeout=0.5, max_steps=1000, backend=backend)
     assert report["stopped"] == "timeout"
-    assert report["truncated"] and report["steps"] == 5000  # it kept going after the step limit
+    assert report["truncated"] and report["steps"] == 1000  # it kept going after the step limit
     assert 0.5 <= report["took"] < 10
     assert report["error"] is None
     assert report["clean"]
@@ -131,7 +132,7 @@ def test_finally_blocks_run_and_their_output_is_kept(tmp_path: Path) -> None:
     """
     report = run(tmp_path, program, timeout=0.3)
     assert report["stopped"] == "timeout"
-    assert [text for _, text in report["stdout"]] == ["cleaned up\n"]
+    assert [chunk[1] for chunk in report["stdout"]] == ["cleaned up\n"]
 
 
 @posix

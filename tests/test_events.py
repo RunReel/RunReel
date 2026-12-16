@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from runreel.trace import State, Trace, iter_states, record
+from runreel.trace import State, Trace, TraceV2, decode, record
 
 ROOT = Path(__file__).parent.parent
 PROGRAMS = Path(__file__).parent / "fixtures" / "programs"
@@ -45,8 +45,8 @@ CASES: dict[str, tuple[Path, str | None, dict[str, Any]]] = {
 }
 
 
-def states(trace: Trace) -> list[State]:
-    return list(iter_states(trace["steps"]))
+def states(trace: Trace | TraceV2) -> list[State]:
+    return list(decode(trace))
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -54,8 +54,9 @@ def test_both_backends_record_the_same_steps(name: str) -> None:
     if sys.version_info < (3, 12):
         pytest.skip("sys.monitoring needs Python 3.12+")
     path, call, options = CASES[name]
-    by_settrace = record(path, call, backend="settrace", **options)
-    by_monitoring = record(path, call, backend="monitoring", **options)
+    # Format 1's steps; test_record_v2.py checks format 2's whole trace.
+    by_settrace = record(path, call, backend="settrace", schema=1, **options)
+    by_monitoring = record(path, call, backend="monitoring", schema=1, **options)
     assert comparable(by_monitoring) == comparable(by_settrace)
 
 
@@ -65,8 +66,8 @@ def comparable(trace: Trace) -> str:
 
 
 def test_the_corpus_really_exercises_the_events() -> None:
-    errors = record(PROGRAMS / "errors.py", "main()")
-    assert errors["error"] == "ValueError: negative: -9"
+    errors = record(PROGRAMS / "errors.py", "main()", schema=2)
+    assert errors["error"]["text"] == "ValueError: negative: -9"
     assert sum(s["ev"] == "exception" for s in states(errors)) >= 4
     generators = states(record(PROGRAMS / "generators.py", "main()"))
     resumed = [s for s in generators if s["ev"] == "call" and s["stack"][-1]["fn"] == "count_up"]

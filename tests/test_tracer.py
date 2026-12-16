@@ -13,15 +13,32 @@ import pytest
 from test_codec import canonical, load_states
 from test_schema import VALIDATOR
 
-from runreel.trace import State, Trace, dumps, iter_states, tracer
+from runreel.trace import State, Trace, TraceV2, decode, dumps, tracer
 from runreel.trace.events import Backend
-from runreel.trace.tracer import ExitedWhileLoading, record
+from runreel.trace.tracer import ExitedWhileLoading
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def states(trace: Trace) -> list[State]:
-    return list(iter_states(trace["steps"]))
+def record(path: str | Path, call: str | None = None, **options: Any) -> TraceV2:
+    """The run, recorded in format 2, as runreel run records it."""
+    trace: TraceV2 = tracer.record(path, call, schema=2, **options)
+    return trace
+
+
+def states(trace: Trace | TraceV2) -> list[State]:
+    """Each step's state, with the names from the trace's tables."""
+    return list(decode(trace))
+
+
+def output(trace: TraceV2) -> str:
+    """All the program printed."""
+    return "".join(chunk[1] for chunk in trace.get("stdout", []))
+
+
+def class_of(trace: TraceV2, label: Any) -> str:
+    """The name of the class of the object a label refers to."""
+    return str(trace["classes"][trace["objs"][label["ref"] - 1]][1])
 
 
 def program(tmp_path: Path, text: str) -> Path:
@@ -41,12 +58,12 @@ def test_values_python_can_hold_but_not_print_or_encode_dont_break_the_run(
         "    raise ValueError(f'bad {object()}')\n",
     )
     trace = record(path, "f()")
-    assert trace["error"] == "ValueError: bad <object object>"
+    assert trace["error"]["text"] == "ValueError: bad <object object>"
     text = dumps(trace)
     text.encode("utf-8")
     assert "\\ud83d" in text
     assert json.loads(text) == json.loads(json.dumps(trace))  # and reads back the same
-    state = list(iter_states(trace["steps"]))[-1]
+    state = states(trace)[-1]
     locals_ = state["stack"][-1]["locals"]
     assert locals_["half"] == "\ud83d"
     big = locals_["big"]
@@ -60,14 +77,15 @@ def test_printed_text_past_the_limit_is_counted_not_kept(
 ) -> None:
     monkeypatch.setattr(tracer, "MAX_OUTPUT", 25)
     path = program(tmp_path, "def f():\n    for i in range(5):\n        print('x' * 9)\n")
-    printed = "".join(text for _, text in record(path, "f()")["stdout"])
+    printed = output(record(path, "f()"))
     assert (
         printed == "xxxxxxxxx\nxxxxxxxxx\nxxxxx\n… 25 more characters were printed but not kept\n"
     )
 
 
 def test_reproduces_the_hand_written_reference_states() -> None:
-    trace = record(FIXTURES / "front.py", "front([3, -1], [])")
+    # Format 1's reference; test_trace_v2.py holds format 2's.
+    trace = tracer.record(FIXTURES / "front.py", "front([3, -1], [])", schema=1)
     assert canonical(states(trace)) == canonical(load_states("sample-states.json"))
     assert trace["result"] == {"ref": 1}
     VALIDATOR.validate(json.loads(dumps(trace)))
@@ -75,7 +93,8 @@ def test_reproduces_the_hand_written_reference_states() -> None:
 
 def test_lines_keeps_only_the_selected_lines(tmp_path: Path) -> None:
     text = "def f(n):\n    s = 0\n    for i in range(n):\n        s += i\n    return s\n"
-    trace = record(program(tmp_path, text), "f(3)", lines=range(3, 5))
+    # As format 1 does; format 2 also keeps every call, return and exception: test_record_v2.py.
+    trace = tracer.record(program(tmp_path, text), "f(3)", lines=range(3, 5), schema=1)
     shown = [(s["ev"], s["line"]) for s in states(trace)]
     assert shown == [("line", 3), ("line", 4)] * 3 + [("line", 3)]
     assert trace["result"] == 3
@@ -87,7 +106,7 @@ def test_stops_recording_at_max_steps_but_finishes_the_run(tmp_path: Path) -> No
     )
     trace = record(path, "f()", max_steps=10)
     assert len(trace["steps"]) == 10
-    assert trace["truncated"] is True
+    assert trace["truncated"] == "steps"
     assert trace["result"] == 1000
     assert sys.gettrace() is None
 
@@ -99,7 +118,7 @@ def test_runs_the_file_the_way_python_does(tmp_path: Path) -> None:
     path = program(tmp_path, "import sys\nimport helper\n\nprint(sys.argv, helper.twice(21))\n")
     argv, search = sys.argv[:], sys.path[:]
     trace = record(path, args=["--n", "5"])
-    assert "".join(text for _, text in trace.get("stdout", [])) == f"{[str(path), '--n', '5']} 42\n"
+    assert output(trace) == f"{[str(path), '--n', '5']} 42\n"
     assert "error" not in trace
     assert sys.argv == argv and sys.path == search
     assert "helper" not in sys.modules
@@ -143,9 +162,9 @@ def test_anything_the_program_raises_is_its_error(tmp_path: Path) -> None:
         "import asyncio\n\nclass Abort(BaseException):\n    pass\n\n"
         "def f(error):\n    raise error\n",
     )
-    assert record(path, "f(Abort('given up'))")["error"] == "Abort: given up"
+    assert record(path, "f(Abort('given up'))")["error"]["text"] == "Abort: given up"
     trace = record(path, "f(asyncio.CancelledError())")
-    assert trace["error"] == "CancelledError" and "stopped" not in trace
+    assert trace["error"]["text"] == "CancelledError" and "stopped" not in trace
 
 
 def test_environment_values_never_reach_the_trace(
@@ -176,16 +195,17 @@ def test_environment_values_never_reach_the_trace(
     assert "<bound method Mapping.get of os.environ (values not recorded)>" in shown
     if hasattr(os, "environb"):
         assert "os.environb (values not recorded)" in shown
-    # A result that no step held is stored printed, and os.environ printed lists every value.
-    result = record(path, "(g(), os.environ, [os.environ])")["result"]
-    assert result == ("(1, os.environ (values not recorded), [os.environ (values not recorded)])")
+    # A result that no step held is a label naming its class, so it is never printed, and
+    # os.environ printed lists every value.
+    held = record(path, "(g(), os.environ, [os.environ])")
+    assert planted not in dumps(held) and class_of(held, held["result"]) == "tuple"
 
 
 def test_the_result_and_error_are_described_without_the_programs_repr_or_str(
     tmp_path: Path,
 ) -> None:
-    # A result no step held is named, and an error with its own __str__ is given by its
-    # arguments, so the program's __repr__ and __str__ never run, working or broken.
+    # A result no step held is a label naming its class, and an error with its own __str__ is
+    # given by its arguments, so the program's __repr__ and __str__ never run, working or broken.
     path = program(
         tmp_path,
         "class Shown:\n    def __repr__(self):\n        return 'shown'\n\n"
@@ -197,9 +217,9 @@ def test_the_result_and_error_are_described_without_the_programs_repr_or_str(
     )
     shown, broken = record(path, "nothing() or Shown()"), record(path, "nothing() or Broken()")
     oops, mute = record(path, "fail(Oops())"), record(path, "fail(Mute())")
-    assert shown["result"] == "<__runreel__.Shown object>"
-    assert broken["result"] == "<__runreel__.Broken object>"
-    assert (oops["error"], mute["error"]) == ("Oops()", "Mute()")
+    assert class_of(shown, shown["result"]) == "Shown"
+    assert class_of(broken, broken["result"]) == "Broken"
+    assert (oops["error"]["text"], mute["error"]["text"]) == ("Oops()", "Mute()")
     for trace in (shown, broken, oops, mute):
         called = {frame["fn"] for state in states(trace) for frame in state["stack"]}
         assert called <= {"nothing", "fail"}
@@ -258,8 +278,7 @@ def test_recording_runs_none_of_the_programs_code(tmp_path: Path, backend: Backe
         "        seen.append(name)\n        return object.__getattribute__(self, name)\n\n"
         "g = Guarded()\nx = 1\nprint(len(seen))\n"
     )
-    printed = record(watched, backend=backend).get("stdout", [])
-    assert [text for _, text in printed] == ["0\n"]
+    assert output(record(watched, backend=backend)) == "0\n"
 
 
 # Classes whose __repr__, __str__ and metaclass note that they ran, in probe_log, a module the
@@ -357,9 +376,10 @@ def test_describing_what_the_program_holds_and_raises_runs_none_of_its_code(
     trace = record(program(tmp_path, PROBES), "run()", backend=backend)
     assert called == []
     loud = "<__runreel__.Loud object>"
-    raised = [state.get("exc") for state in states(trace) if state["ev"] == "exception"]
+    texts = trace["exceptions"]["text"]
+    raised = [texts[state["x"]] for state in states(trace) if state["ev"] == "exception"]
     assert raised == [f"Oops('bad', {loud})", f"ValueError({loud})", "Oops('final')"]
-    assert trace["error"] == "Oops('final')"
+    assert trace["error"] == {"text": "Oops('final')", "x": 2}
     last = states(trace)[-1]
     shown = {
         name: last["heap"][value["ref"]]
@@ -429,7 +449,7 @@ class _NeverKept(dict[int, Any]):
         pass
 
 
-class _Rebuilding(tracer._Recorder):
+class _Rebuilding(tracer._RecorderV2):
     """Sends every frame afresh at every step, as the recorder did before it kept them."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -448,7 +468,7 @@ def test_a_frame_that_hasnt_run_is_sent_as_it_was(
     else:
         path, call, options = FIXTURES / "programs" / name, "main()", {}
     kept = record(path, call, backend=backend, **options)
-    monkeypatch.setattr(tracer, "_Recorder", _Rebuilding)
+    monkeypatch.setattr(tracer, "_RecorderV2", _Rebuilding)
     assert record(path, call, backend=backend, **options) == kept
 
 
@@ -463,7 +483,8 @@ def test_a_deep_stack_shares_the_frames_waiting_below(
             recorders.append(self)
 
     monkeypatch.setattr(tracer, "_Recorder", Watched)
-    record(program(tmp_path, DEEP), "f(40)")
+    # Format 1 keeps every state, so they had better share them; format 2 sends each on.
+    tracer.record(program(tmp_path, DEEP), "f(40)", schema=1)
     states = recorders[0].states
     deep = [(a, b) for a, b in pairwise(states) if min(len(a["stack"]), len(b["stack"])) > 1]
     shared = sum(a["stack"][0] is b["stack"][0] for a, b in deep)
@@ -473,9 +494,9 @@ def test_a_deep_stack_shares_the_frames_waiting_below(
 def test_records_an_exception(tmp_path: Path) -> None:
     path = program(tmp_path, "def f(a):\n    return a[5]\n")
     trace = record(path, "f([1])")
-    assert trace["error"] == "IndexError: list index out of range"
+    assert trace["error"]["text"] == "IndexError: list index out of range"
     assert "result" not in trace
-    assert next(s for s in states(trace) if s["ev"] == "exception")["exc"] == trace["error"]
+    assert next(s for s in states(trace) if s["ev"] == "exception")["x"] == trace["error"]["x"]
 
 
 def test_a_file_saved_with_a_byte_order_mark_runs(tmp_path: Path) -> None:
@@ -484,15 +505,16 @@ def test_a_file_saved_with_a_byte_order_mark_runs(tmp_path: Path) -> None:
     path.write_bytes("x = 1\nprint(x)\n".encode("utf-8-sig"))
     trace = record(path)
     assert "error" not in trace
-    assert trace["source"]["text"] == "x = 1\nprint(x)\n"
-    assert [printed for _, printed in trace["stdout"]] == ["1\n"]
+    assert trace["files"][0]["text"] == "x = 1\nprint(x)\n"
+    assert [chunk[1] for chunk in trace["stdout"]] == ["1\n"]
 
 
 def test_captures_printed_text_with_its_step(tmp_path: Path) -> None:
     path = program(tmp_path, "def f():\n    x = 1\n    print('a', x)\n    print('b')\n")
     trace = record(path, "f()")
     lines = [s["line"] for s in states(trace)]
-    assert trace["stdout"] == [[lines.index(3), "a 1\n"], [lines.index(4), "b\n"]]
+    # Each write comes with the last step before it and the call that made it: f, row 0.
+    assert trace["stdout"] == [[lines.index(3), "a 1\n", 0], [lines.index(4), "b\n", 0]]
 
 
 def test_a_script_runs_as_main_and_hides_imports_and_functions(tmp_path: Path) -> None:
@@ -501,7 +523,7 @@ def test_a_script_runs_as_main_and_hides_imports_and_functions(tmp_path: Path) -
     )
     trace = record(program(tmp_path, text))
     last = states(trace)[-1]
-    assert trace["source"]["entry"] == ""
+    assert trace["run"]["how"] == "script" and trace["run"]["entry"] == ""
     assert last["stack"][0]["fn"] == "<module>"
     assert last["stack"][0]["locals"] == {"r": 9}
 
@@ -523,7 +545,7 @@ def test_the_program_reads_the_given_input(tmp_path: Path) -> None:
 
 def test_without_input_reading_fails_instead_of_waiting(tmp_path: Path) -> None:
     trace = record(program(tmp_path, "x = input()\n"))
-    assert trace["error"] == "EOFError: EOF when reading a line"
+    assert trace["error"]["text"] == "EOFError: EOF when reading a line"
 
 
 def test_the_input_is_on_file_descriptor_0_too(tmp_path: Path) -> None:
@@ -568,7 +590,7 @@ def test_bytes_written_to_stdout_buffer_are_kept_with_the_printed_text(tmp_path:
         "sys.stdout.buffer.flush()\n"
     )
     trace = record(program(tmp_path, text))
-    assert "".join(printed for _, printed in trace["stdout"]) == "total = 7é\n"
+    assert output(trace) == "total = 7é\n"
 
 
 def test_recording_the_same_program_twice_gives_the_same_trace(tmp_path: Path) -> None:

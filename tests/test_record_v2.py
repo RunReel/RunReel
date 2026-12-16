@@ -97,7 +97,7 @@ def test_each_example_decodes_to_its_frozen_format_1_states(name: str) -> None:
 def test_format_2_records_format_1s_steps(name: str, backend: Backend) -> None:
     path, call, options = CASES[name]
     trace = record(path, call, backend=backend, schema=2, **options)
-    old = record(path, call, backend=backend, **options)
+    old = record(path, call, backend=backend, schema=1, **options)
     assert as_format_1(v2(trace)) == as_format_1(list(iter_states(old["steps"])))
     assert sound(trace) == []
 
@@ -377,7 +377,7 @@ def test_objects_past_the_limit_are_left_out(
         tracer, "Serializer", lambda **options: Serializer(max_objects=3, **options)
     )
     text = "def main():\n    a = [[i] for i in range(5)]\n    return len(a)\n"
-    old = record(program(tmp_path, text), "main()")
+    old = record(program(tmp_path, text), "main()", schema=1)
     new = trace_of(tmp_path, text)
     assert max(len(state["heap"]) for state in iter_states(old["steps"])) == 6  # 3 placeholders
     assert max(len(state["heap"]) for state in v2(new)) == 3

@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from hypothesis import strategies as st
 from strategies import state_sequences
 
 from runreel.reel import write_reel
-from runreel.trace import State, encode, iter_states, record
+from runreel.trace import State, decode, encode, iter_states, record
 from runreel.trace.model import Event, Frame, Source, Trace
 from runreel.trace.serialize import MAX_OBJECTS
 
@@ -84,14 +85,31 @@ def edits():
 """
 
 
-def test_read_reel_applies_several_edits_and_the_size_cap_as_runreel_does(tmp_path: Path) -> None:
+@pytest.mark.parametrize("schema", [1, 2])
+def test_read_reel_applies_several_edits_and_the_size_cap_as_runreel_does(
+    tmp_path: Path, schema: int
+) -> None:
     (tmp_path / "edits.py").write_text(EDITS)
-    steps = json.loads(json.dumps(record(tmp_path / "edits.py", "edits()")["steps"]))
+    trace = json.loads(json.dumps(record(tmp_path / "edits.py", "edits()", schema=schema)))
+    steps = trace["steps"]
     patches = [entry for step in steps for entry in step.get("heap", {}).values()]
     assert any(len(patch.get("ops", [])) >= 2 for patch in patches)  # an insert and a pop
     assert any(patch.get("more") == 0 for patch in patches)  # back under the 200 items shown
-    rebuilt = [json.dumps(state, sort_keys=True) for state in read_reel().states(steps)]
-    assert rebuilt == [json.dumps(state, sort_keys=True) for state in iter_states(steps)]
+    reader = read_reel()
+    names = reader.Names(trace) if schema == 2 else None  # format 2 names things in its tables
+    rebuilt = [json.dumps(state, sort_keys=True) for state in reader.states(steps, names)]
+    assert rebuilt == as_runreel_decodes(trace)
+
+
+def as_runreel_decodes(trace: dict[str, Any]) -> list[str]:
+    """Each state as runreel's decoder rebuilds it, but for the class indexes it puts on
+    format 2's objects: read_reel goes by their class names."""
+    states = []
+    for state in decode(trace):
+        for obj in state["heap"].values():
+            obj.pop("c", None)
+        states.append(json.dumps(state, sort_keys=True))
+    return states
 
 
 PROGRAM = """\
@@ -422,18 +440,21 @@ def outer(n):
 
 
 def test_read_reel_notices_a_reel_recorded_with_lines(tmp_path: Path) -> None:
-    """--lines isn't in the trace, but a call starting mid-way or a run ending on a line
-    shows it; a call first seen mid-way shows its variables."""
+    """--lines isn't in a format 1 trace, but a call starting mid-way or a run ending on a line
+    shows it; a call first seen mid-way shows its variables. Format 2 says so itself."""
     (tmp_path / "lines.py").write_text(LINES)
     for lines in [{2}, {1, 2}]:
-        trace = record(tmp_path / "lines.py", "outer(3)", lines=lines)
+        trace = record(tmp_path / "lines.py", "outer(3)", lines=lines, schema=1)
         reel = write_reel(trace, tmp_path / "lines.reel.html", player="")
         assert "recorded with --lines" in run(str(reel)).stdout, lines
     first = rows(run(str(reel), "--steps").stdout)[0]
     assert "call helper(xs=[], k=0)" in first
-    trace = record(tmp_path / "lines.py", "outer(3)", lines={2})
+    trace = record(tmp_path / "lines.py", "outer(3)", lines={2}, schema=1)
     reel = write_reel(trace, tmp_path / "lines.reel.html", player="")
     assert "in helper, xs=[], k=0" in rows(run(str(reel), "--steps").stdout)[0]
+    said = record(tmp_path / "lines.py", "outer(3)", lines={2}, schema=2)
+    reel = write_reel(said, tmp_path / "lines.reel.html", player="")
+    assert "recorded with --lines" in run(str(reel)).stdout
 
 
 HIDDEN = {"t": "repr", "cls": "list", "v": f"(not shown: over {MAX_OBJECTS} objects)"}
@@ -642,11 +663,17 @@ def outer():
 
 
 def test_read_reel_says_when_lines_hide_whether_an_exception_left(tmp_path: Path) -> None:
+    """In format 1, --lines can hide whether a call returned or an exception left it. Format 2
+    keeps every return, so it knows."""
     (tmp_path / "risky.py").write_text(RISKY)
-    trace = record(tmp_path / "risky.py", "outer()", lines={3, 5})
+    trace = record(tmp_path / "risky.py", "outer()", lines={3, 5}, schema=1)
     reel = write_reel(trace, tmp_path / "risky.reel.html", player="")
     last = rows(run(str(reel), "--steps").stdout)[-2]
     assert last.endswith("returns None, or leaves because of the exception")
+    known = record(tmp_path / "risky.py", "outer()", lines={3, 5}, schema=2)
+    reel = write_reel(known, tmp_path / "risky.reel.html", player="")
+    told = changes(run(str(reel), "--steps").stdout)
+    assert "xs.append(0), leaves because of the exception" in told
 
 
 VALUES = """\
@@ -696,7 +723,7 @@ def test_read_reel_reports_unwritable_output_and_odd_pages(tmp_path: Path, reel:
     done = run(str(deep))  # too deep for some Pythons' JSON reader, and fine for others
     assert "Traceback" not in done.stderr and (done.returncode == 0 or "damaged" in done.stderr)
     texty = tmp_path / "texty.html"
-    texty.write_text(page.replace('"schema":1', '"schema":"1"', 1), encoding="utf-8")
+    texty.write_text(re.sub(r'"schema":(\d)', r'"schema":"\1"', page, count=1), encoding="utf-8")
     assert "damaged" in run(str(texty)).stderr
     cut = tmp_path / "cut.html"
     cut.write_text(page[: page.index("</script>") + len("</script>")], encoding="utf-8")

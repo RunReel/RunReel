@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -90,11 +91,16 @@ def test_script_with_input_lines_and_no_mark(
         "--out",
         str(out),
         "--no-mark",
+        "--format",
+        "2",
     ]
     assert main(args) == 0
     trace = embedded_trace(out)
-    assert {step["line"] for step in trace["steps"]} == {3, 4}  # type: ignore[attr-defined]
-    assert trace["stdout"] == [[8, "6\n"]]
+    steps: Any = trace["steps"]
+    # Line steps only on the lines asked for, but every call and return: of the script itself.
+    assert {step["line"] for step in steps if step["ev"] == "line"} == {3, 4}
+    assert [steps[0]["ev"], steps[-1]["ev"]] == ["call", "return"]
+    assert trace["stdout"] == [[len(steps) - 2, "6\n", 0]]  # printed before the return
     assert '{"mark": false}' in out.read_text(encoding="utf-8")
     assert "printed 1 line" in capsys.readouterr().out
 
@@ -139,7 +145,7 @@ def test_arguments_after_a_double_dash_go_to_the_program(
     script.write_text("import sys\nprint(sys.argv[1:])\n")
     assert main(["run", *(str(script) if word == "FILE" else word for word in words)]) == 0
     stdout = embedded_trace(tmp_path / "args.reel.html")["stdout"]
-    assert isinstance(stdout, list) and [text for _, text in stdout] == [f"{program_gets}\n"]
+    assert isinstance(stdout, list) and [chunk[1] for chunk in stdout] == [f"{program_gets}\n"]
 
 
 def test_a_program_option_before_the_double_dash_is_refused_with_a_hint(
@@ -169,13 +175,13 @@ def test_a_run_stopped_at_the_time_limit_still_writes_the_reel(tmp_path: Path) -
     script = tmp_path / "spin.py"
     script.write_text("n = 0\nwhile True:\n    n += 1\n")
     done = subprocess.run(
-        [sys.executable, "-c", CLI, "run", str(script), "--timeout", "0.3"],
+        [sys.executable, "-c", CLI, "run", str(script), "--timeout", "0.3", "--max-steps", "1000"],
         capture_output=True,
         text=True,
         timeout=60,
     )
     assert done.returncode == 0, done.stderr
-    truncated = "5000 steps (truncated: raise --max-steps to see more)"
+    truncated = "1000 steps (truncated: raise --max-steps to see more)"
     stopped = "stopped at the 0.3 s time limit (raise --timeout to let it run longer)"
     assert f"{truncated} · {stopped}" in done.stdout
     assert embedded_trace(tmp_path / "spin.reel.html")["stopped"] == "timeout"

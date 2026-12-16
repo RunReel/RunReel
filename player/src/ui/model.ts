@@ -1,6 +1,7 @@
 /** The player's logic that doesn't touch the page, kept apart so it can be tested without a browser. */
 
 import { namesOf, type Names, type NameTables, type State, type Step, type Value } from "../core/trace";
+import { formatValue } from "../view/format";
 
 /** A reel's trace, in format 1 or format 2 (SPEC.md §5b). */
 export type TraceFile = TraceV1 | TraceV2;
@@ -122,6 +123,30 @@ export function endNote(trace: TraceFile): string {
     return how ? `The run went on past ${limit}, so ${kept}, and it was stopped ${how}.` : `The run went on past ${limit}; ${kept}.`;
   }
   return how ? `The run was stopped here, ${how}.` : "";
+}
+
+/** A line shown above a step's variables, red if it tells of an exception. */
+export interface StepNote {
+  text: string;
+  error: boolean;
+}
+
+/** What a step did that its variables don't show: its return, yield or unwind, or the exception
+ * it raised; and at the last step, how the run ended. */
+export function stepNotes(trace: TraceFile, state: State, last: boolean): StepNote[] {
+  const notes: StepNote[] = [];
+  if (state.ev === "return" && state.how === "unwind") {
+    notes.push({ text: `↩ leaves because of ${exceptionText(trace, state)}`, error: true });
+  } else if (state.ev === "return") {
+    const verb = state.how === "yield" ? "yields" : "returns";
+    notes.push({ text: `↩ ${verb} ${formatValue(state.ret, state.heap, 1)}`, error: false });
+  }
+  if (state.ev === "exception") notes.push({ text: `⚠ ${exceptionText(trace, state)}`, error: true });
+  const error = errorText(trace);
+  if (last && error) notes.push({ text: `The run ended with ${error}`, error: true });
+  const note = endNote(trace);
+  if (last && note) notes.push({ text: note, error: false });
+  return notes;
 }
 
 /** Playback speeds. 1× plays two steps a second. */

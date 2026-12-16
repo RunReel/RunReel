@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 
 from runreel.reel import player_js, render_reel, write_reel
-from runreel.trace import Trace, record
+from runreel.trace import TraceV2, record
 
 ROOT = Path(__file__).parent.parent
 STUB = "window.RunReelPlayer={mount(){}};"
 
 
-def example() -> Trace:
-    return record(ROOT / "examples" / "dijkstra.py", "dijkstra(G, 0)")
+def example() -> TraceV2:
+    return record(ROOT / "examples" / "dijkstra.py", "dijkstra(G, 0)", schema=2)
 
 
 def embedded_trace(page: str) -> object:
@@ -45,7 +45,7 @@ def test_nothing_loads_from_the_network() -> None:
 
 def test_code_that_mentions_script_tags_cant_break_the_page(tmp_path: Path) -> None:
     trace = example()
-    trace["source"]["text"] += "\n# </script><script>alert(1)</script>\n"
+    trace["files"][0]["text"] += "\n# </script><script>alert(1)</script>\n"
     page = render_reel(trace, player=STUB + "/*</SCRIPT>*/")
     assert page.lower().count("</script>") == 3  # only the page's own three tags
     assert embedded_trace(page) == json.loads(json.dumps(trace))
@@ -68,7 +68,7 @@ def test_a_1000_step_reel_stays_within_budget(tmp_path: Path) -> None:
         "    return a\n",
         encoding="utf-8",
     )
-    trace = record(program, f"bubble({list(range(60, 0, -1))})", max_steps=1000)
+    trace = record(program, f"bubble({list(range(60, 0, -1))})", max_steps=1000, schema=2)
     try:
         player = player_js()
     except FileNotFoundError:

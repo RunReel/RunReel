@@ -79,7 +79,7 @@ The player shows two steps a second, so the input decides whether a reel can be 
 - Keep a reel under about 300 steps. Small functions need far fewer: a binary search on 7 items takes 17 steps, and that's fine. Never pad an input to reach a number of steps.
 - As a guide: arrays of up to about 12 items, grids up to 8 × 8, trees up to 15 nodes, graphs up to 10 nodes, linked lists up to 8 nodes, and recursion at most 4 calls deep.
 - An edge case, such as an empty input or an unreachable node, is clearest as a second small reel, made if the user wants one.
-- Literals and builtins in `--call` aren't recorded, but the file's own helpers are. To start the reel at the function the user asked about, add `--lines` from its first line (its first decorator's, if any, which holds its call step) to its last, plus the lines of the file's functions it calls, and say its input was built unrecorded.
+- Literals and builtins in `--call` aren't recorded, but the file's own helpers are. To start the reel at the function the user asked about, add `--lines` from its first line to its last, plus the lines of the file's functions it calls. The helpers that built its input then show only their calls and returns, so say its input was built before the part that's shown.
 - If the code might loop forever, record it with small limits, as "Focusing a long run" below describes.
 
 ## 5. Run it and read the summary
@@ -132,7 +132,7 @@ If the user can't open files on this machine, as with a cloud agent or over SSH,
 
 ## Focusing a long run
 
-- `--lines 12-30,40` records only the steps on those lines of the file, while the whole program still runs. Skipped steps don't count towards the step limit.
+- `--lines 12-30,40` records the steps on those lines of the file, plus every call, return and exception of its functions, while the whole program still runs. Skipped steps don't count towards the step limit.
 - `--max-steps N` and `--timeout SECONDS` change the step and time limits, and a time limit of 0 turns it off. Every recorded step is kept in memory, so raise the step limit with care.
 - For code that may loop forever, record just enough steps to see the stuck part repeat two or three times, often under 100, as in `--max-steps 100 --timeout 10`, ignoring the summary's hints to raise the limits. The program runs on unrecorded until the time limit, so if the loop keeps growing a list or dict, use `--timeout 3`. A pass of the loop that starts with the same values as an earlier one suggests it never ends.
 - The time limit can't stop a program with its own Ctrl+C handler or a non-daemon thread still running, or on Python 3.10 one looping round a bare `except:`. Run such code under an outer limit, such as `timeout 120 runreel run ...` on Linux (`gtimeout` on macOS). If that fires, check whether the `--out` file exists: a leftover thread leaves a complete reel.

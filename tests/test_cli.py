@@ -331,7 +331,7 @@ def test_line_ranges(tmp_path: Path) -> None:
     assert lines_in(parse_lines("2-99999999999"), script) == {2, 3}
 
 
-def test_format_2_is_written_on_request(
+def test_format_2_is_written_unless_format_1_is_asked_for(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     script = tmp_path / "f.py"
@@ -339,15 +339,18 @@ def test_format_2_is_written_on_request(
         "def g():\n    return 1\n\n\n"
         'def f(a):\n    print("in f")\n    return [a, a] if g() else 0\n'
     )
-    assert main(["run", str(script), "--call", "f(2)", "--format", "2"]) == 0
+    assert main(["run", str(script), "--call", "f(2)", "--format", "1"]) == 0
+    assert embedded_trace(script.with_suffix(".reel.html"))["schema"] == 1
+    assert "7 steps · result [2, 2] · printed 1 line" in capsys.readouterr().out
+    assert main(["run", str(script), "--call", "f(2)"]) == 0
     trace = embedded_trace(script.with_suffix(".reel.html"))
     assert trace["schema"] == 2 and trace["stdout"] == [[1, "in f\n", 0]]
     assert "7 steps · result [2, 2] · printed 1 line" in capsys.readouterr().out
     monkeypatch.setattr(runreel.trace.tracer, "MAX_CALLS", 1)
-    assert main(["run", str(script), "--call", "f(2)", "--format", "2"]) == 0
+    assert main(["run", str(script), "--call", "f(2)"]) == 0
     # The result is shown from its label: recording stopped before f returned it.
     assert "3 steps (truncated at the call limit) · result [2, 2]" in capsys.readouterr().out
-    assert main(["run", str(script), "--call", "nothing()", "--format", "2"]) == 1
+    assert main(["run", str(script), "--call", "nothing()"]) == 1
     error = "nothing() failed before any of its code ran: NameError: name 'nothing' is not defined"
     assert error in capsys.readouterr().err
 
@@ -358,13 +361,15 @@ def test_format_2_is_written_on_request(
         (["--call", "len([1, 2])"], "len([1, 2]) ran none of"),
         (["--call", "nope()"], "nope() failed before any of its code ran: NameError"),
         (["--call", "f()", "--lines", "9"], "none of the lines given with --lines ran"),
+        # Line 3 never runs, though the call and return of f are kept.
+        (["--call", "f()", "--lines", "3"], "none of the lines given with --lines ran"),
     ],
 )
 def test_a_run_with_no_steps_says_why_instead_of_writing_an_empty_reel(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], args: list[str], message: str
 ) -> None:
     script = tmp_path / "f.py"
-    script.write_text("def f():\n    return 1\n")
+    script.write_text("def f(x=0):\n    if x:\n        return 0\n    return 1\n")
     assert main(["run", str(script), *args]) == 1
     assert message in capsys.readouterr().err
     assert not script.with_suffix(".reel.html").exists()

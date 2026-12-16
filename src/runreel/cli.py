@@ -71,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--lines",
         type=parse_lines,
         metavar="RANGES",
-        help="record only these lines, e.g. 12-30 or 12-30,40",
+        help="record only these lines, and the calls and returns, e.g. 12-30 or 12-30,40",
     )
     run.add_argument(
         "--max-steps",
@@ -90,8 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--out", type=Path, help="reel to write (default: FILE with .reel.html)")
     run.add_argument("--open", action="store_true", help="open the reel in your browser")
     run.add_argument("--no-mark", action="store_true", help='hide the "made with RunReel" link')
-    # Trace format 2 (SPEC.md §5b), hidden until the player shows what it adds.
-    run.add_argument("--format", type=int, choices=(1, 2), default=1, help=argparse.SUPPRESS)
+    # Trace format 1, which RunReel wrote before format 2 (SPEC.md §5b), is kept but hidden.
+    run.add_argument("--format", type=int, choices=(1, 2), default=2, help=argparse.SUPPRESS)
     return parser
 
 
@@ -228,6 +228,10 @@ def run(args: argparse.Namespace) -> int:
                 " call one of the functions it defines"
             )
         return fail(f"no step was recorded: {file} has no code to run")
+    ended = "error" not in trace and "stopped" not in trace
+    if lines is not None and ended and not any(step["line"] in lines for step in trace["steps"]):
+        # Format 2 keeps calls and returns on any line, so the lines asked for may never have run.
+        return fail("no step was recorded: none of the lines given with --lines ran")
     try:
         write_reel(trace, target, mark=not args.no_mark)
     except FileNotFoundError as error:

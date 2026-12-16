@@ -69,8 +69,8 @@ def record(
     stdin: str = "",
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
-    schema: Literal[1] = 1,
-) -> Trace: ...
+    schema: Literal[2] = 2,
+) -> TraceV2: ...
 
 
 @overload
@@ -84,8 +84,8 @@ def record(
     stdin: str = "",
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
-    schema: Literal[2],
-) -> TraceV2: ...
+    schema: Literal[1],
+) -> Trace: ...
 
 
 @overload
@@ -113,16 +113,18 @@ def record(
     stdin: str = "",
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
-    schema: int = 1,
+    schema: int = 2,
 ) -> Trace | TraceV2:
     """Run the file and record it.
 
     With call, the file is loaded as a module (its __main__ block doesn't run) and only the
     call, such as "dijkstra(G, 0)", is traced. Without it, the file runs as a script. With
-    lines, only states on those lines are kept. After max_steps states the trace is marked
-    truncated and the program carries on untraced. The program's input is stdin, never the
-    terminal, so it can't stop and wait: sys.stdin and its .buffer read it, and so do open(0)
-    and os.read(0, n). Bytes it writes to sys.stdout.buffer are kept with its printed text.
+    lines, line steps are kept only on those lines, but calls, returns and exceptions are kept
+    wherever they are (format 1 keeps only the states on those lines). After max_steps states
+    the trace is marked truncated and the program carries on untraced. The program's input is
+    stdin, never the terminal, so it can't stop and wait: sys.stdin and its .buffer read it,
+    and so do open(0) and os.read(0, n). Bytes it writes to sys.stdout.buffer are kept with
+    its printed text.
 
     The file runs as `python path *args` would run it: sys.argv is [path, *args], and the
     file's folder comes first on sys.path, so it can import the files next to it. Both are put
@@ -140,8 +142,8 @@ def record(
     backend picks the event source; "auto" uses sys.monitoring when it can. Both record the
     same steps, so this only matters for testing and for working around a problem.
 
-    schema is the trace format to write: 1, or 2 (SPEC.md §5b), which adds a row for every
-    call and every exception that reaches the file's code.
+    schema is the trace format to write: 2 (SPEC.md §5b), which adds a row for every call and
+    every exception that reaches the file's code, or 1, which RunReel wrote before.
     """
     if schema not in (1, 2):
         raise ValueError(f"RunReel writes trace formats 1 and 2, not {schema!r}")

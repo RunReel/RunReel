@@ -1,10 +1,205 @@
 {
- "schema": 1,
+ "schema": 2,
  "language": "python",
- "source": {
-  "file": "reverse_list.py",
-  "text": "class Node:\n    def __init__(self, value, next=None):\n        self.value = value\n        self.next = next\n\n\ndef build(values):\n    \"\"\"A linked list holding values in order, built front to back.\"\"\"\n    head = tail = None\n    for value in values:\n        node = Node(value)\n        if tail is None:\n            head = node\n        else:\n            tail.next = node\n        tail = node\n    return head\n\n\ndef reverse(head):\n    \"\"\"Reverse a linked list in place, turning its next pointers round one at a time.\"\"\"\n    prev = None\n    cur = head\n    while cur is not None:\n        nxt = cur.next\n        cur.next = prev\n        prev = cur\n        cur = nxt\n    return prev\n\n\nif __name__ == \"__main__\":\n    node = reverse(build([1, 2, 3, 4, 5]))\n    while node is not None:\n        print(node.value)\n        node = node.next\n",
-  "entry": "reverse(build([1, 2, 3, 4, 5]))"
+ "python": "",
+ "run": {
+  "how": "call",
+  "entry": "reverse(build([1, 2, 3, 4, 5]))",
+  "file": 0,
+  "focus": [
+   "reverse_list.py"
+  ]
+ },
+ "files": [
+  {
+   "path": "reverse_list.py",
+   "text": "class Node:\n    def __init__(self, value, next=None):\n        self.value = value\n        self.next = next\n\n\ndef build(values):\n    \"\"\"A linked list holding values in order, built front to back.\"\"\"\n    head = tail = None\n    for value in values:\n        node = Node(value)\n        if tail is None:\n            head = node\n        else:\n            tail.next = node\n        tail = node\n    return head\n\n\ndef reverse(head):\n    \"\"\"Reverse a linked list in place, turning its next pointers round one at a time.\"\"\"\n    prev = None\n    cur = head\n    while cur is not None:\n        nxt = cur.next\n        cur.next = prev\n        prev = cur\n        cur = nxt\n    return prev\n\n\nif __name__ == \"__main__\":\n    node = reverse(build([1, 2, 3, 4, 5]))\n    while node is not None:\n        print(node.value)\n        node = node.next\n",
+   "tries": []
+  }
+ ],
+ "fns": [
+  [
+   0,
+   "build",
+   7,
+   [
+    "values"
+   ],
+   128
+  ],
+  [
+   0,
+   "Node.__init__",
+   2,
+   [
+    "self",
+    "value",
+    "next"
+   ],
+   128
+  ],
+  [
+   0,
+   "reverse",
+   20,
+   [
+    "head"
+   ],
+   128
+  ]
+ ],
+ "classes": [
+  [
+   "builtins",
+   "list"
+  ],
+  [
+   "__runreel__",
+   "Node"
+  ]
+ ],
+ "objs": [
+  0,
+  1,
+  1,
+  1,
+  1,
+  1
+ ],
+ "calls": {
+  "f": [
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   2
+  ],
+  "d": [
+   0,
+   1,
+   1,
+   1,
+   1,
+   1,
+   0
+  ],
+  "fr": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ln": [
+   0,
+   11,
+   11,
+   11,
+   11,
+   11,
+   0
+  ],
+  "s": [
+   0,
+   4,
+   9,
+   9,
+   9,
+   9,
+   10
+  ],
+  "n": [
+   50,
+   4,
+   4,
+   4,
+   4,
+   4,
+   31
+  ],
+  "a": [
+   [
+    {
+     "ref": 1
+    }
+   ],
+   [
+    {
+     "ref": 2
+    },
+    1,
+    null
+   ],
+   [
+    {
+     "ref": 3
+    },
+    2,
+    null
+   ],
+   [
+    {
+     "ref": 4
+    },
+    3,
+    null
+   ],
+   [
+    {
+     "ref": 5
+    },
+    4,
+    null
+   ],
+   [
+    {
+     "ref": 6
+    },
+    5,
+    null
+   ],
+   [
+    {
+     "ref": 2
+    }
+   ]
+  ],
+  "o": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "r": [
+   {
+    "ref": 2
+   },
+   null,
+   null,
+   null,
+   null,
+   null,
+   {
+    "ref": 6
+   }
+  ]
+ },
+ "exceptions": {
+  "cls": [],
+  "text": [],
+  "c": [],
+  "ln": [],
+  "fate": [],
+  "by": [],
+  "ctx": [],
+  "fl": []
  },
  "steps": [
   {
@@ -16,7 +211,7 @@
    ],
    "frames": {
     "1": {
-     "fn": "build",
+     "f": 0,
      "set": {
       "values": {
        "ref": 1
@@ -27,7 +222,6 @@
    "heap": {
     "1": {
      "t": "seq",
-     "cls": "list",
      "items": [
       1,
       2,
@@ -68,13 +262,13 @@
   {
    "ev": "call",
    "line": 2,
-   "stack": [
+   "st": [
     1,
     2
    ],
    "frames": {
     "2": {
-     "fn": "__init__",
+     "f": 1,
      "set": {
       "self": {
        "ref": 2
@@ -87,7 +281,6 @@
    "heap": {
     "2": {
      "t": "obj",
-     "cls": "Node",
      "fields": {}
     }
    }
@@ -122,7 +315,7 @@
   {
    "ev": "line",
    "line": 12,
-   "stack": [
+   "st": [
     1
    ],
    "frames": {
@@ -179,13 +372,13 @@
   {
    "ev": "call",
    "line": 2,
-   "stack": [
+   "st": [
     1,
     3
    ],
    "frames": {
     "3": {
-     "fn": "__init__",
+     "f": 1,
      "set": {
       "self": {
        "ref": 3
@@ -198,7 +391,6 @@
    "heap": {
     "3": {
      "t": "obj",
-     "cls": "Node",
      "fields": {}
     }
    }
@@ -233,7 +425,7 @@
   {
    "ev": "line",
    "line": 12,
-   "stack": [
+   "st": [
     1
    ],
    "frames": {
@@ -290,13 +482,13 @@
   {
    "ev": "call",
    "line": 2,
-   "stack": [
+   "st": [
     1,
     4
    ],
    "frames": {
     "4": {
-     "fn": "__init__",
+     "f": 1,
      "set": {
       "self": {
        "ref": 4
@@ -309,7 +501,6 @@
    "heap": {
     "4": {
      "t": "obj",
-     "cls": "Node",
      "fields": {}
     }
    }
@@ -344,7 +535,7 @@
   {
    "ev": "line",
    "line": 12,
-   "stack": [
+   "st": [
     1
    ],
    "frames": {
@@ -401,13 +592,13 @@
   {
    "ev": "call",
    "line": 2,
-   "stack": [
+   "st": [
     1,
     5
    ],
    "frames": {
     "5": {
-     "fn": "__init__",
+     "f": 1,
      "set": {
       "self": {
        "ref": 5
@@ -420,7 +611,6 @@
    "heap": {
     "5": {
      "t": "obj",
-     "cls": "Node",
      "fields": {}
     }
    }
@@ -455,7 +645,7 @@
   {
    "ev": "line",
    "line": 12,
-   "stack": [
+   "st": [
     1
    ],
    "frames": {
@@ -512,13 +702,13 @@
   {
    "ev": "call",
    "line": 2,
-   "stack": [
+   "st": [
     1,
     6
    ],
    "frames": {
     "6": {
-     "fn": "__init__",
+     "f": 1,
      "set": {
       "self": {
        "ref": 6
@@ -531,7 +721,6 @@
    "heap": {
     "6": {
      "t": "obj",
-     "cls": "Node",
      "fields": {}
     }
    }
@@ -566,7 +755,7 @@
   {
    "ev": "line",
    "line": 12,
-   "stack": [
+   "st": [
     1
    ],
    "frames": {
@@ -623,12 +812,13 @@
   {
    "ev": "call",
    "line": 20,
-   "stack": [
+   "st": [
+    0,
     7
    ],
    "frames": {
     "7": {
-     "fn": "reverse",
+     "f": 2,
      "set": {
       "head": {
        "ref": 2
@@ -954,6 +1144,11 @@
    }
   }
  ],
+ "limits": {
+  "steps": 5000,
+  "calls": 50000,
+  "objects": 1000
+ },
  "result": {
   "ref": 6
  }

@@ -43,6 +43,14 @@ BIG = 10_000_000  # characters of trace past which memory matters more than spee
 SEARCHED = 5000  # objects looked through to find names for the changed ones
 NAMED = 3  # names given for an object that several names reach
 PLACEHOLDER = "(not shown:"  # how an object past the reel's limit of objects is written
+# The limit that cut a run short, by format 2's truncated; format 1 has only the step limit.
+# At "lines", a run recording calls without their lines stopped recording lines, not calls.
+LIMITS = {
+    "steps": "the step limit",
+    "lines": "the step limit",
+    "calls": "the call limit",
+    "size": "the size cap",
+}
 RANGE = re.compile(r"(\d+)(?:-(\d+))?")
 WORDS = re.compile(r"\w+")
 # For lines read as text, when this Python can't parse the file or read its tokens.
@@ -805,7 +813,7 @@ def overview(trace: dict[str, Any], path: str) -> None:
             " file's top-level code never shows."
         )
     if trace.get("truncated"):
-        print("The step limit was reached, so lines that ran after it aren't marked.")
+        print(f"{limit(trace).capitalize()} was reached, so lines that ran after it aren't marked.")
 
 
 def lines_only(trace: dict[str, Any], first: dict[int, str], last: tuple[str, int]) -> bool:
@@ -820,12 +828,21 @@ def lines_only(trace: dict[str, Any], first: dict[int, str], last: tuple[str, in
     return ended and last != ("return", 1)
 
 
+def limit(trace: dict[str, Any]) -> str:
+    """The limit that cut the run short, such as "the step limit", or "" if none did."""
+    truncated = trace.get("truncated")
+    return LIMITS.get(truncated, LIMITS["steps"]) if truncated else ""
+
+
 def ending(trace: dict[str, Any], heap: Mapping[int, Any]) -> str:
     """How the run ended, like runreel's own summary."""
     count = len(trace["steps"])
     parts = [f"{count:,} step{'' if count == 1 else 's'}"]
-    if trace.get("truncated"):
-        parts.append("truncated: the step limit was reached, and the rest ran unrecorded")
+    truncated = trace.get("truncated")
+    if truncated == "lines":  # it went on recording calls
+        parts.append("truncated: the step limit was reached, and only calls were recorded after it")
+    elif truncated:
+        parts.append(f"truncated: {limit(trace)} was reached, and the rest ran unrecorded")
     if trace.get("stopped") == "timeout":
         parts.append("stopped at the time limit")
     elif trace.get("stopped") == "interrupt":

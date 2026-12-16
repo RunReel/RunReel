@@ -5,7 +5,7 @@ import { composeScene } from "../render/compose";
 import { ARROW_DEFS, esc, itemInner, round, type Item, type Scene } from "../render/scene";
 import { formatValue } from "../view/format";
 import { inferViews } from "../view/infer";
-import { actionForKey, endNote, errorText, exceptionText, firstSteps, FORMATS, hashForStep, moveMs, namesFor, printedBy, sourceOf, SPEEDS, STOPS, stepFromHash, stepMs, type TraceFile } from "./model";
+import { actionForKey, endNote, errorText, exceptionText, firstSteps, FORMATS, hashForStep, limitOf, moveMs, namesFor, printedBy, sourceOf, SPEEDS, STOPS, stepFromHash, stepMs, type TraceFile } from "./model";
 import { STYLES } from "./styles";
 
 export interface MountOptions {
@@ -40,7 +40,7 @@ export function mount(root: HTMLElement, trace: TraceFile, options: MountOptions
       <header class="rr-head">
         <h1>${esc(source.file)}</h1>
         <span class="rr-entry">${esc(source.entry)}</span>
-        ${trace.truncated ? '<span class="rr-mark" title="The run went on past the step limit">truncated</span>' : ""}
+        ${trace.truncated ? `<span class="rr-mark" title="The run went on past ${limitOf(trace)}">truncated</span>` : ""}
         ${trace.stopped ? `<span class="rr-mark" title="The run was stopped ${STOPS[trace.stopped].how}">${STOPS[trace.stopped].badge}</span>` : ""}
         ${options.mark === false ? "" : '<a class="rr-brand" href="https://github.com/RunReel/RunReel" target="_blank" rel="noopener">made with <b>RunReel</b></a>'}
         <button type="button" class="rr-theme" aria-label="Switch theme">Theme: auto</button>

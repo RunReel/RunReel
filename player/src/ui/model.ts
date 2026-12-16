@@ -98,13 +98,28 @@ export const STOPS = {
   interrupt: { badge: "interrupted", how: "with Ctrl+C" },
 } as const;
 
+/** The limits that cut a run short, by format 2's truncated. At "lines", a run recording calls
+ * without their lines stopped recording lines and carried on recording calls. */
+const LIMITS = {
+  steps: "the step limit",
+  lines: "the step limit",
+  calls: "the call limit",
+  size: "the size cap",
+} as const;
+
+/** The limit a run went past, or "" if it wasn't cut short. Format 1 has only the step limit. */
+export function limitOf(trace: TraceFile): string {
+  if (!trace.truncated) return "";
+  return trace.truncated === true ? LIMITS.steps : LIMITS[trace.truncated];
+}
+
 /** What the last step says about a run that ended early, or "" if it didn't. */
 export function endNote(trace: TraceFile): string {
   const how = trace.stopped ? STOPS[trace.stopped].how : "";
-  if (trace.truncated) {
-    return how
-      ? `The run went on past the step limit, so only the first steps were recorded, and it was stopped ${how}.`
-      : "The run went on past the step limit; only the first steps were recorded.";
+  const limit = limitOf(trace);
+  if (limit) {
+    const kept = trace.truncated === "lines" ? "after it only its calls were recorded" : "only the first steps were recorded";
+    return how ? `The run went on past ${limit}, so ${kept}, and it was stopped ${how}.` : `The run went on past ${limit}; ${kept}.`;
   }
   return how ? `The run was stopped here, ${how}.` : "";
 }

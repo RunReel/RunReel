@@ -924,7 +924,7 @@ class Narrator:
         first: dict[int, str] = {}
         fids: tuple[int, ...] = ()
         for at, (step, state, _, _) in enumerate(decode(trace["steps"], self.names)):
-            if "stack" in step or step.get("key"):
+            if "stack" in step or "st" in step or step.get("key"):
                 fids = tuple(frame["fid"] for frame in state["stack"])
             frame = state["stack"][-1] if state["stack"] else None
             fid = frame["fid"] if frame else None

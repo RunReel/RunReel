@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-import pytest
+from pathlib import Path
+from types import CodeType
 
+import pytest
+from test_tracer import program
+
+from runreel.trace import record, tracer
 from runreel.trace.focus import Focus, Spec, module_name
 
 # Code in a small project, as (path relative to the root, qualname).
@@ -77,3 +82,44 @@ def test_modules_files_and_globs() -> None:
 def test_a_spec_that_names_nothing_is_refused(text: str) -> None:
     with pytest.raises(ValueError, match="give a"):
         Spec.parse(text)
+
+
+NESTED = """\
+def outer():
+    def inner():
+        return list(x for x in range(2))
+
+    return inner()
+
+
+def other():
+    return 1
+"""
+
+
+def test_record_takes_focus_values(tmp_path: Path) -> None:
+    path = program(tmp_path, NESTED)
+    assert record(path, "outer()")["run"]["focus"] == ["prog.py"]  # the default: the whole file
+    assert record(path, "outer()", focus=["prog.outer"])["run"]["focus"] == ["prog.outer"]
+    with pytest.raises(ValueError, match="needs trace format 2"):
+        record(path, "outer()", schema=1, focus=["prog.outer"])
+    with pytest.raises(ValueError, match="give a"):  # before the program runs
+        record(path, "outer()", focus=["prog/outer"])
+
+
+def test_the_recorder_decides_each_functions_focus_by_its_qualname(tmp_path: Path) -> None:
+    path = program(tmp_path, NESTED)
+    module = compile(path.read_text(encoding="utf-8"), str(path), "exec")
+    codes, todo = [], [module]
+    while todo:
+        codes.append(todo.pop())
+        todo += [const for const in codes[-1].co_consts if isinstance(const, CodeType)]
+    recorder = tracer._RecorderV2(str(path), None, 10, module, ["prog.outer"])
+    # Qualnames come from the file's text on 3.10, where code objects don't have them.
+    assert sorted(code.co_name for code in codes if recorder.focused(code)) == [
+        "<genexpr>",
+        "inner",
+        "outer",
+    ]
+    everything = tracer._RecorderV2(str(path), None, 10, module)
+    assert all(everything.focused(code) for code in codes)

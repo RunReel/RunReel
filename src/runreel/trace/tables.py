@@ -38,15 +38,18 @@ class Fns:
             self.rows.append(self._row(code, focused))
         return known[1]
 
+    def qualname(self, code: CodeType) -> str | None:
+        """code's qualname, or None if it isn't found in the file (before 3.11 only)."""
+        if self._qualnames is None:
+            return code.co_qualname  # type: ignore[attr-defined,no-any-return,unused-ignore]
+        return self._qualnames.get(code)
+
     def _row(self, code: CodeType, focused: bool) -> list[Any]:
         flags = _flags(code) | (FnFlag.FOCUSED if focused else 0)
-        if self._qualnames is None:
-            qualname: str = code.co_qualname  # type: ignore[attr-defined,unused-ignore]
-        else:
-            found = self._qualnames.get(code)
-            qualname = found if found is not None else code.co_name
-            if found is None:
-                flags |= FnFlag.QUALNAME_DERIVED
+        qualname = self.qualname(code)
+        if qualname is None:
+            qualname = code.co_name
+            flags |= FnFlag.QUALNAME_DERIVED
         return [self.file, qualname, code.co_firstlineno, params(code), int(flags)]
 
 

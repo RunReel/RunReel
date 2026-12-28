@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast, overload
 from runreel.trace.codec import Encoder, encode
 from runreel.trace.deadline import Deadline, TimeUp
 from runreel.trace.events import Backend, open_source
+from runreel.trace.focus import Focus
 from runreel.trace.model import (
     Calls,
     Error,
@@ -70,6 +71,7 @@ def record(
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
     schema: Literal[2] = 2,
+    focus: Sequence[str] | None = None,
 ) -> TraceV2: ...
 
 
@@ -85,6 +87,7 @@ def record(
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
     schema: Literal[1],
+    focus: Sequence[str] | None = None,
 ) -> Trace: ...
 
 
@@ -100,6 +103,7 @@ def record(
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
     schema: int,
+    focus: Sequence[str] | None = None,
 ) -> Trace | TraceV2: ...
 
 
@@ -114,6 +118,7 @@ def record(
     backend: Backend = "auto",
     timeout: float | None = TIMEOUT,
     schema: int = 2,
+    focus: Sequence[str] | None = None,
 ) -> Trace | TraceV2:
     """Run the file and record it.
 
@@ -144,9 +149,15 @@ def record(
 
     schema is the trace format to write: 2 (SPEC.md §5b), which adds a row for every call and
     every exception that reaches the file's code, or 1, which RunReel wrote before.
+
+    focus (format 2 only) holds runreel run's --focus values, which name the code to record
+    line by line (SPEC.md §5b.10). They're checked and kept in the trace, but not used yet:
+    all of the file's code is recorded line by line.
     """
     if schema not in (1, 2):
         raise ValueError(f"RunReel writes trace formats 1 and 2, not {schema!r}")
+    if focus is not None and schema == 1:
+        raise ValueError("focus needs trace format 2")
     file = Path(path).resolve()
     text = file.read_text(encoding="utf-8-sig")  # drops a byte order mark, as Python itself does
     code = compile(text, str(file), "exec")
@@ -156,7 +167,7 @@ def record(
     recorder = (
         _Recorder(str(file), lines, max_steps)
         if schema == 1
-        else _RecorderV2(str(file), lines, max_steps, code)
+        else _RecorderV2(str(file), lines, max_steps, code, focus)
     )
     source = open_source(recorder, backend)
     recorder.stop = source.stop
@@ -471,11 +482,19 @@ class _RecorderV2(_Recorder):
     """
 
     def __init__(
-        self, file: str, lines: Collection[int] | None, max_steps: int, module: CodeType
+        self,
+        file: str,
+        lines: Collection[int] | None,
+        max_steps: int,
+        module: CodeType,
+        focus: Sequence[str] | None = None,
     ) -> None:
         super().__init__(file, lines, max_steps)
         self.serializer = Serializer(v2=True)
         self.fns = Fns(module)
+        self.focus_given = list(focus or [])
+        self.focus = Focus(Path(file).name, self.focus_given)
+        self._wants: dict[int, tuple[CodeType, bool]] = {}  # id(code) -> (code, focused)
         self.steps = Encoder(self.serializer.objs)
         self.calls: dict[str, list[Any]] = {column: [] for column in _CALL_COLUMNS}
         self.exceptions: dict[str, list[Any]] = {column: [] for column in _EXCEPTION_COLUMNS}
@@ -491,6 +510,14 @@ class _RecorderV2(_Recorder):
         # Exceptions in flight, by id(), held so that the id isn't reused while they are.
         self._flights: dict[int, _Flight] = {}
         self._escaped: _Flight | None = None  # the last to leave the outermost call
+
+    def focused(self, code: CodeType) -> bool:
+        """Whether code's lines are recorded, decided the first time it's asked about."""
+        known = self._wants.get(id(code))
+        if known is None or known[0] is not code:
+            qualname = self.fns.qualname(code) or code.co_name
+            known = self._wants[id(code)] = (code, self.focus.focused(self.focus.entry, qualname))
+        return known[1]
 
     def step(
         self, frame: FrameType, event: str, line: int, value: object = None, how: str | None = None
@@ -561,7 +588,7 @@ class _RecorderV2(_Recorder):
             "how": "script" if call is None else "call",
             "entry": call or "",
             "file": 0,
-            "focus": [file.name],
+            "focus": self.focus_given or [file.name],
         }
         if self.lines is not None:
             run["lines"] = [[0, first, last] for first, last in _ranges(self.lines)]

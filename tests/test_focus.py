@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from types import CodeType
 
 import pytest
+from test_events import CASES
+from test_record_v2 import comparable, sound
 from test_tracer import program
 
-from runreel.trace import record, tracer
+from runreel.trace import FnFlag, decode, record, tracer
 from runreel.trace.focus import Focus, Spec, module_name
 
 # Code in a small project, as (path relative to the root, qualname).
@@ -123,3 +126,85 @@ def test_the_recorder_decides_each_functions_focus_by_its_qualname(tmp_path: Pat
     ]
     everything = tracer._RecorderV2(str(path), None, 10, module)
     assert all(everything.focused(code) for code in codes)
+
+
+SHOP = """\
+def build(n):
+    squares = []
+    for i in range(n):
+        squares.append(i * i)
+    return squares
+
+
+def total(xs):
+    t = 0
+    for x in xs:
+        t += x
+    return t
+
+
+def main():
+    xs = build(3)
+    return total(xs)
+"""
+
+
+def test_code_outside_the_focus_is_recorded_as_calls_without_lines(tmp_path: Path) -> None:
+    trace = record(program(tmp_path, SHOP), "main()", focus=["prog.total"])
+    assert sound(trace) == []
+    fns, calls = trace["fns"], trace["calls"]
+    assert [(fns[f][1], bool(fns[f][4] & FnFlag.FOCUSED)) for f in calls["f"]] == [
+        ("main", False),
+        ("build", False),
+        ("total", True),
+    ]
+    steps = len(trace["steps"])
+    assert calls["n"] == [steps, 0, steps]  # build ran without a step; total's are main's too
+    assert [calls["a"][1], calls["o"][1]] == [[3], 0]
+    states = list(decode(trace))
+    # Only total's lines, with main's frame below it, holding what build returned.
+    assert {state["stack"][-1]["fn"] for state in states} == {"total"}
+    assert {tuple(frame["fn"] for frame in state["stack"]) for state in states} == {
+        ("main", "total")
+    }
+    assert "xs" in states[0]["stack"][0]["locals"]
+    nothing = record(program(tmp_path, SHOP), "main()", focus=["none"])
+    assert nothing["steps"] == [] and nothing["calls"]["n"] == [0, 0, 0]
+    assert nothing["calls"]["o"] == [0, 0, 0] and sound(nothing) == []
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_both_backends_record_calls_without_lines_alike(name: str) -> None:
+    if sys.version_info < (3, 12):
+        pytest.skip("sys.monitoring needs Python 3.12+")
+    path, call, options = CASES[name]
+    for focus in (["none"], [f"{Path(path).stem}.main"]):
+        by_settrace = record(path, call, backend="settrace", focus=focus, **options)
+        by_monitoring = record(path, call, backend="monitoring", focus=focus, **options)
+        assert comparable(by_monitoring) == comparable(by_settrace), focus
+        assert sound(by_monitoring) == [], focus
+
+
+BELOW = """\
+def check(v):
+    return v
+
+
+def helper(k):
+    return check(k)
+
+
+def main():
+    return check(helper(1) + (n := 3)) + n
+"""
+
+
+def test_a_frame_returned_to_without_a_step_is_read_again(tmp_path: Path) -> None:
+    trace = record(program(tmp_path, BELOW), "main()", focus=["prog.check"])
+    calls = [state for state in decode(trace) if state["ev"] == "call"]
+    assert [[frame["fn"] for frame in state["stack"]] for state in calls] == [
+        ["main", "helper", "check"],
+        ["main", "check"],
+    ]
+    # helper returned to main without a step, and main set n before calling check again.
+    assert calls[1]["stack"][0]["locals"] == {"n": 3}

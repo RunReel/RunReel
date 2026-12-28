@@ -150,9 +150,9 @@ def record(
     schema is the trace format to write: 2 (SPEC.md §5b), which adds a row for every call and
     every exception that reaches the file's code, or 1, which RunReel wrote before.
 
-    focus (format 2 only) holds runreel run's --focus values, which name the code to record
-    line by line (SPEC.md §5b.10). They're checked and kept in the trace, but not used yet:
-    all of the file's code is recorded line by line.
+    focus (format 2 only) picks the code recorded line by line, as runreel run --focus does
+    (SPEC.md §5b.10): the rest of the file's code is recorded as calls without their lines.
+    By default all of the file is focused.
     """
     if schema not in (1, 2):
         raise ValueError(f"RunReel writes trace formats 1 and 2, not {schema!r}")
@@ -451,6 +451,7 @@ class _Entry:
         "arriving",
         "fid",
         "fn",
+        "focused",
         "frame",
         "pending",
         "raised_at",
@@ -460,9 +461,10 @@ class _Entry:
     )
 
     def __init__(
-        self, row: int, frame: FrameType, fid: int, fn: int, resumed_at: int | None
+        self, row: int, frame: FrameType, fid: int, fn: int, resumed_at: int | None, focused: bool
     ) -> None:
         self.row, self.frame, self.fid, self.fn = row, frame, fid, fn
+        self.focused = focused  # whether its lines are recorded
         self.pending: _Flight | None = None  # the exception in flight in this call
         self.arriving: list[_Flight] = []  # passed on by a callee, and not yet seen here
         self.raised_at: int | None = None  # f_lasti, if the frame's last event was an exception
@@ -522,17 +524,20 @@ class _RecorderV2(_Recorder):
     def step(
         self, frame: FrameType, event: str, line: int, value: object = None, how: str | None = None
     ) -> None:
-        """Record the event: a state for the steps, and the rows it begins or ends."""
+        """Record the event: a state for the steps, and the rows it begins or ends. Code that
+        isn't focused gets its rows but no steps."""
         self.check()  # a stop that arrived while RunReel was busy lands here
         self._ran.add(id(frame))
-        shown = event != "line" or self.lines is None or line in self.lines
-        if shown and not self._room(event == "call"):
-            return
         if event == "call":
-            self._call(frame, line)
+            focused = self.focused(frame.f_code)
+            if self._room(call=True, step=focused):
+                self._call(frame, line, focused)
             return
         entry = self._find(frame)
         if entry is None:
+            return
+        shown = entry.focused and (event != "line" or self.lines is None or line in self.lines)
+        if shown and not self._room(call=False):
             return
         arrived = None
         if entry.arriving:
@@ -627,10 +632,10 @@ class _RecorderV2(_Recorder):
             trace["stopped"] = stopped
         return trace
 
-    def _room(self, call: bool) -> bool:
-        """Whether there's room for another step (and with call, another call). If not,
+    def _room(self, call: bool, step: bool = True) -> bool:
+        """Whether there's room for another step (if step) and another call (if call). If not,
         recording stops."""
-        if len(self.steps) >= self.max_steps:
+        if step and len(self.steps) >= self.max_steps:
             self.limit = "steps"
         elif call and len(self.calls["f"]) >= MAX_CALLS:
             self.limit = "calls"
@@ -640,18 +645,20 @@ class _RecorderV2(_Recorder):
         self.stop()
         return False
 
-    def _call(self, frame: FrameType, line: int) -> None:
+    def _call(self, frame: FrameType, line: int, focused: bool) -> None:
         """A call begins, or a generator or coroutine resumes. Its row is added after its
-        step's state is made, so ids are given in the same order as in format 1."""
+        step's state is made, so ids are given in the same order as in format 1. A call
+        without its lines gets its row and no step."""
         stack = self.stack
         if stack and stack[-1].through and stack[-1].frame is frame:
             # A generator a throw() passed through runs itself now, in the same activation.
             # An exception it passed on is still arriving: its next event says so.
             entry = stack[-1]
             entry.through, entry.resumed_at = False, frame.f_lasti
-            state = self._state("call", line)
-            state["how"] = "resume"
-            self._add(state, entry)
+            if focused:
+                state = self._state("call", line)
+                state["how"] = "resume"
+                self._add(state, entry)
             return
         parent = self._parent(frame)
         if parent is not None and parent.arriving and frame.f_back is parent.frame:
@@ -666,14 +673,15 @@ class _RecorderV2(_Recorder):
             back, fid = -1, row + 1  # began before recording, or on another thread
         else:
             back, fid = 0, row + 1
-        fn = self.fns.index(code, focused=True)
-        entry = _Entry(row, frame, fid, fn, frame.f_lasti if resumable else None)
+        fn = self.fns.index(code, focused)
+        entry = _Entry(row, frame, fid, fn, frame.f_lasti if resumable else None, focused)
         self.stack.append(entry)
-        state = self._state("call", line)
-        if back:
-            state["how"] = "resume"
         begun = len(self.steps)
-        self._add(state, entry)
+        if focused:
+            state = self._state("call", line)
+            if back:
+                state["how"] = "resume"
+            self._add(state, entry)
         line_there = parent.frame.f_lineno if parent is not None else 0
         self._open(fn, back, line_there, begun, [] if back else self._arguments(frame, fn))
 
@@ -745,8 +753,9 @@ class _RecorderV2(_Recorder):
         del self._suspended[id(frame)]
         parent = self.stack[-1]
         row = len(self.calls["f"])
-        fn = self.fns.index(frame.f_code, focused=True)
-        entry = _Entry(row, frame, first + 1, fn, None)
+        focused = self.focused(frame.f_code)
+        fn = self.fns.index(frame.f_code, focused)
+        entry = _Entry(row, frame, first + 1, fn, None, focused)
         entry.through = True
         self.stack.append(entry)
         self._open(fn, row - first, parent.frame.f_lineno, len(self.steps), [])
@@ -801,9 +810,10 @@ class _RecorderV2(_Recorder):
             self._stop(pending, entry.row)
         entry.pending = flight
         entry.raised_at, entry.resumed_at = entry.frame.f_lasti, None
-        state = self._state("exception", line)
-        state["x"] = flight[1]
-        self._add(state, entry)
+        if entry.focused:
+            state = self._state("exception", line)
+            state["x"] = flight[1]
+            self._add(state, entry)
 
     def _exception(self, entry: _Entry, line: int, exception: BaseException) -> _Flight:
         """A new row in exceptions, still in flight (fate 2), or -1 once the table is full."""
@@ -867,13 +877,14 @@ class _RecorderV2(_Recorder):
             )
         pending = entry.pending
         unwound = how == "unwind"
-        state = self._state("return", line, _NO_RETURN if unwound else value)
-        if how != "return":
-            state["how"] = cast(How, how)
         x = pending[1] if pending is not None else -1
-        if unwound:
-            state["x"] = x
-        self.steps.add(state)
+        if entry.focused:
+            state = self._state("return", line, _NO_RETURN if unwound else value)
+            if how != "return":
+                state["how"] = cast(How, how)
+            if unwound:
+                state["x"] = x
+            self.steps.add(state)
         row, calls, stack = entry.row, self.calls, self.stack
         calls["n"][row] = len(self.steps) - calls["s"][row]
         stack.pop()
@@ -898,7 +909,10 @@ class _RecorderV2(_Recorder):
                 self._suspend(passed.frame, passed.fid - 1)
         else:
             self._kept.pop(entry.fid, None)
-        self._ran = {id(stack[-1].frame)} if stack else set()
+        if entry.focused:
+            self._ran = {id(stack[-1].frame)} if stack else set()
+        elif stack:  # no step was made, so whatever ran since the last one still counts
+            self._ran.add(id(stack[-1].frame))
 
     def _escape(self, flight: _Flight) -> None:
         """The exception left the outermost recorded call (fate 1)."""

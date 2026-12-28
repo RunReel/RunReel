@@ -5,13 +5,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from types import CodeType
+from typing import Any, cast
 
 import pytest
 from test_events import CASES
 from test_record_v2 import comparable, sound
-from test_tracer import program
+from test_tracer import BACKENDS, program
 
-from runreel.trace import FnFlag, decode, record, tracer
+from runreel.trace import ExceptionFlag, FnFlag, TraceV2, decode, record, tracer
+from runreel.trace.events import Backend
 from runreel.trace.focus import Focus, Spec, module_name
 
 # Code in a small project, as (path relative to the root, qualname).
@@ -208,3 +210,52 @@ def test_a_frame_returned_to_without_a_step_is_read_again(tmp_path: Path) -> Non
     ]
     # helper returned to main without a step, and main set n before calling check again.
     assert calls[1]["stack"][0]["locals"] == {"n": 3}
+
+
+def without_lines(trace: TraceV2) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    """The outermost call's rows in calls and exceptions, as a run without lines records them:
+    without step counts or internal exceptions, and with labels that don't depend on the order
+    objects and classes were first met in. What runs after the outermost call is left out: the
+    recorder keeps the objects that steps show alive, so with lines, generators are finalised
+    later."""
+    calls, table, classes = trace["calls"], trace["exceptions"], trace["classes"]
+    end = next((row for row, d in enumerate(calls["d"]) if row and not d), len(calls["d"]))
+    kept = [
+        x
+        for x, flags in enumerate(table["fl"])
+        if table["c"][x] < end and not flags & ExceptionFlag.INTERNAL
+    ]
+    renumbered = {-1: -1} | {x: i for i, x in enumerate(kept)}
+
+    def plain(label: Any) -> Any:
+        if isinstance(label, list):
+            return [plain(item) for item in label]
+        if isinstance(label, dict) and "cls" in label:
+            return {**label, "cls": classes[label["cls"]][1]}
+        if isinstance(label, dict):
+            return {key: value for key, value in label.items() if key != "ref"}
+        return label
+
+    def call(row: int) -> tuple[Any, ...]:
+        outcome, result = calls["o"][row], calls["r"][row]
+        result = renumbered.get(cast(int, result)) if outcome == 2 else plain(result)
+        where = calls["d"][row], calls["fr"][row], calls["ln"][row]
+        return trace["fns"][calls["f"][row]][1], *where, plain(calls["a"][row]), outcome, result
+
+    def exception(x: int) -> tuple[Any, ...]:
+        where = table["c"][x], table["ln"][x], table["fate"][x], table["by"][x]
+        cls, ctx = classes[table["cls"][x]][1], renumbered.get(table["ctx"][x])
+        return cls, table["text"][x], *where, ctx, table["fl"][x]
+
+    return [call(row) for row in range(end)], [exception(x) for x in kept]
+
+
+@pytest.mark.parametrize("name", [name for name in CASES if name != "truncated"])
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_leaving_lines_out_changes_no_call_or_exception(name: str, backend: Backend) -> None:
+    path, call, options = CASES[name]
+    options = {key: value for key, value in options.items() if key != "lines"}
+    with_lines = record(path, call, backend=backend, **options)
+    none = record(path, call, backend=backend, focus=["none"], **options)
+    assert without_lines(none) == without_lines(with_lines)
+    assert not [flags for flags in none["exceptions"]["fl"] if flags & ExceptionFlag.INTERNAL]

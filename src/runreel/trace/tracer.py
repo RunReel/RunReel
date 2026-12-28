@@ -536,6 +536,15 @@ class _RecorderV2(_Recorder):
         entry = self._find(frame)
         if entry is None:
             return
+        if (
+            not entry.focused
+            and event == "exception"
+            and self._internal(frame, value)
+            and not any(flight[0] is value for flight in entry.arriving)
+        ):
+            # A StopIteration that only ends a loop isn't recorded in code without lines: no
+            # step shows it. One that a recorded call unwound with still arrives.
+            return
         shown = entry.focused and (event != "line" or self.lines is None or line in self.lines)
         if shown and not self._room(call=False):
             return
@@ -815,6 +824,11 @@ class _RecorderV2(_Recorder):
             state["x"] = flight[1]
             self._add(state, entry)
 
+    def _internal(self, frame: FrameType, exception: object) -> bool:
+        """Whether an exception is a StopIteration only ending a loop, a yield from or an
+        await, which code without lines doesn't record."""
+        return issubclass(type(exception), _ENDS_LOOPS) and self._instructions.internal(frame)
+
     def _exception(self, entry: _Entry, line: int, exception: BaseException) -> _Flight:
         """A new row in exceptions, still in flight (fate 2), or -1 once the table is full."""
         table = self.exceptions
@@ -824,7 +838,7 @@ class _RecorderV2(_Recorder):
         frame = entry.frame
         text, from_args = exception_text(exception)
         flags = ExceptionFlag.TEXT_FROM_ARGS if from_args else ExceptionFlag(0)
-        if issubclass(type(exception), _ENDS_LOOPS) and self._instructions.internal(frame):
+        if self._internal(frame, exception):
             flags |= ExceptionFlag.INTERNAL
         if entry.resumed_at is not None and entry.resumed_at == frame.f_lasti:
             flags |= ExceptionFlag.THROWN_IN  # by throw() or close(), as the frame resumed

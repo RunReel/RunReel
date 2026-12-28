@@ -336,6 +336,14 @@ class _Recorder:
         before the first step with it), and for format 2 the call that printed it."""
         return max(len(self.states) - 1, 0), None
 
+    def focused(self, code: CodeType) -> bool:
+        """Whether code's lines are recorded: format 1 records all of the file's."""
+        return True
+
+    def probes(self, frame: FrameType, exception: object) -> bool:
+        """Whether sys.settrace should send frame's next line: format 1 has them all."""
+        return False
+
     def step(
         self, frame: FrameType, event: str, line: int, value: object = None, how: str | None = None
     ) -> None:
@@ -823,6 +831,17 @@ class _RecorderV2(_Recorder):
             state = self._state("exception", line)
             state["x"] = flight[1]
             self._add(state, entry)
+
+    def probes(self, frame: FrameType, exception: object) -> bool:
+        """Whether sys.settrace should send frame's next line, to see whether a handler runs:
+        for code that can resume and is recorded without its lines, after an exception that
+        isn't internal."""
+        code = frame.f_code
+        return (
+            bool(code.co_flags & _RESUMABLE)
+            and not self.focused(code)
+            and not self._internal(frame, exception)
+        )
 
     def _internal(self, frame: FrameType, exception: object) -> bool:
         """Whether an exception is a StopIteration only ending a loop, a yield from or an

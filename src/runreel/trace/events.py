@@ -24,12 +24,21 @@ class Recorder(Protocol):
     file: str
     truncated: bool
 
+    def focused(self, code: CodeType) -> bool:
+        """Whether code of the file has its lines recorded (SPEC.md §5b.10). The rest of the
+        file's code is recorded as calls without their lines."""
+
     def step(
         self, frame: FrameType, event: str, line: int, value: object = None, how: str | None = None
     ) -> None:
         """Record one state. value is the returned value or the exception, if any. For a
         return, how says whether the frame "return"ed, "yield"ed or "unwind"ed, when the source
         knows; sys.settrace doesn't, and leaves it None."""
+
+    def probes(self, frame: FrameType, exception: object) -> bool:
+        """Whether sys.settrace should send frame's next line, after the exception event just
+        recorded: in code without lines that can resume, a line says a handler caught it, so
+        a yield from the same instruction isn't the exception unwinding (SPEC.md §5b.12)."""
 
     def done(self, frame: FrameType) -> None:
         """A call has returned or unwound."""
@@ -70,6 +79,7 @@ class Settrace:
         self.recorder = recorder
         self.started = False
         self.previous: Callable[..., Any] | None = None
+        self.probing: set[int] = set()  # id() of frames sending lines only until their next event
 
     def start(self, code: CodeType) -> None:
         self.previous = sys.gettrace()  # code isn't needed: settrace is asked about every frame
@@ -88,6 +98,8 @@ class Settrace:
         """The global hook, asked about every new frame: trace the user's file, skip the rest."""
         if self.recorder.truncated or frame.f_code.co_filename != self.recorder.file:
             return None
+        if not self.recorder.focused(frame.f_code):
+            frame.f_trace_lines = False
         self.recorder.step(frame, "call", frame.f_lineno)
         return self.on_event
 
@@ -96,6 +108,9 @@ class Settrace:
         recorder = self.recorder
         if recorder.truncated:
             return None
+        if self.probing and id(frame) in self.probing:
+            self.probing.discard(id(frame))
+            frame.f_trace_lines = False  # this event answers the probe
         if event == "line":
             recorder.step(frame, "line", frame.f_lineno)
         elif event == "return":
@@ -103,6 +118,9 @@ class Settrace:
             recorder.done(frame)
         elif event == "exception":
             recorder.step(frame, "exception", frame.f_lineno, arg[1])
+            if recorder.probes(frame, arg[1]):
+                frame.f_trace_lines = True
+                self.probing.add(id(frame))
         return self.on_event
 
 
@@ -111,10 +129,12 @@ if sys.version_info >= (3, 12) and hasattr(sys, "monitoring"):
     _E = _mon.events
     # Ids 0-2 and 5 are set aside for debuggers, coverage, profilers and optimisers.
     _TOOL_IDS = (3, 4)
-    # Code from the user's file gets these; every other code object only ever sees PY_START,
-    # which switches it off. RAISE, PY_UNWIND and PY_THROW can only be set globally.
+    # Code from the user's file gets _LOCAL, or _CALLS if it's recorded without its lines;
+    # every other code object only ever sees PY_START, which switches it off. RAISE, PY_UNWIND
+    # and PY_THROW can only be set globally.
     _GLOBAL = _E.PY_START | _E.PY_THROW | _E.RAISE | _E.PY_UNWIND
     _LOCAL = _E.PY_RESUME | _E.PY_RETURN | _E.PY_YIELD | _E.LINE | _E.JUMP | _E.STOP_ITERATION
+    _CALLS = _E.PY_RESUME | _E.PY_RETURN | _E.PY_YIELD
 
     class Monitoring:
         """sys.monitoring, with CPython's own settrace mapping:
@@ -163,8 +183,7 @@ if sys.version_info >= (3, 12) and hasattr(sys, "monitoring"):
             # a generator started before recording, or first on another thread, only resumes.
             for nested in _nested_code(code):
                 if nested.co_filename == self.recorder.file and nested not in self.codes:
-                    self.codes.add(nested)
-                    _mon.set_local_events(self.tool, nested, _LOCAL)
+                    self.watch(nested)
 
         def stop(self) -> None:
             if not self.started:
@@ -182,6 +201,13 @@ if sys.version_info >= (3, 12) and hasattr(sys, "monitoring"):
             _mon.free_tool_id(self.tool)
             _mon.restart_events()  # leave no switched-off code behind for the next tool
 
+        def watch(self, code: CodeType) -> None:
+            """Turn on the events of one of the file's code objects: all of them, or without
+            its lines only those that begin and end its calls."""
+            self.codes.add(code)
+            events = _LOCAL if self.recorder.focused(code) else _CALLS
+            _mon.set_local_events(self.tool, code, events)
+
         def ours(self, code: CodeType) -> bool:
             """Whether an event comes from the user's code on the recording thread."""
             return code in self.codes and threading.get_ident() == self.thread
@@ -192,8 +218,7 @@ if sys.version_info >= (3, 12) and hasattr(sys, "monitoring"):
             if threading.get_ident() != self.thread:
                 return None
             if code not in self.codes:
-                self.codes.add(code)
-                _mon.set_local_events(self.tool, code, _LOCAL)
+                self.watch(code)
             frame = sys._getframe(1)
             self.recorder.step(frame, "call", frame.f_lineno)
             return None

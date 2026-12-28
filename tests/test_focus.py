@@ -259,3 +259,72 @@ def test_leaving_lines_out_changes_no_call_or_exception(name: str, backend: Back
     none = record(path, call, backend=backend, focus=["none"], **options)
     assert without_lines(none) == without_lines(with_lines)
     assert not [flags for flags in none["exceptions"]["fl"] if flags & ExceptionFlag.INTERNAL]
+
+
+@pytest.fixture
+def lines_sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The function each line event the recorder is sent is in."""
+    sent: list[str] = []
+    step = tracer._RecorderV2.step
+
+    def counted(self: tracer._RecorderV2, frame: Any, event: str, *rest: Any) -> None:
+        if event == "line":
+            sent.append(frame.f_code.co_name)
+        step(self, frame, event, *rest)
+
+    monkeypatch.setattr(tracer._RecorderV2, "step", counted)
+    return sent
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_code_without_lines_sends_no_line_events(
+    tmp_path: Path, lines_sent: list[str], backend: Backend
+) -> None:
+    record(program(tmp_path, SHOP), "main()", backend=backend, focus=["prog.total"])
+    assert set(lines_sent) == {"total"}
+
+
+CATCHER = """\
+def numbers():
+    yield 1
+    return "done"  # so the loop's end raises a StopIteration of its own
+
+
+def catcher():
+    total = 0
+    for n in numbers():
+        total += n
+    while True:
+        try:
+            yield total
+        except KeyError:
+            total += 1
+            total += 2
+
+
+def safe():
+    try:
+        raise KeyError
+    except KeyError:
+        return 1
+
+
+def main():
+    c = catcher()
+    next(c)
+    c.throw(KeyError)
+    c.throw(KeyError)
+    return safe()
+"""
+
+
+def test_settrace_sends_one_line_to_see_a_generator_catch(
+    tmp_path: Path, lines_sent: list[str]
+) -> None:
+    trace = record(program(tmp_path, CATCHER), "main()", backend="settrace", focus=["prog.main"])
+    # The first line of each handler that caught a throw(): none of the rest of it, nor after
+    # the loop's StopIteration, nor in safe(), which can't yield.
+    assert [name for name in lines_sent if name != "main"] == ["catcher", "catcher"]
+    calls, fns = trace["calls"], trace["fns"]
+    caught = [calls["o"][row] for row, fn in enumerate(calls["f"]) if fns[fn][1] == "catcher"]
+    assert caught == [1, 1, 1]  # each yielded, so it was caught: not unwound by the exception
